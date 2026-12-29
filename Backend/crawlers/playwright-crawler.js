@@ -1,7 +1,7 @@
 const { chromium } = require('playwright');
 const winston = require('winston');
 const { withRetry } = require('../utils/requestGuard');
-const { parseSearchTimeline, extractTweetsFromDom } = require('./x-timeline');
+const { parseSearchTimeline, parseSearchPage, extractTweetsFromDom } = require('./x-timeline');
 
 const logger = winston.createLogger({
   level: 'info',
@@ -9,7 +9,9 @@ const logger = winston.createLogger({
   transports: [new winston.transports.Console()]
 });
 
-const TWEET = 'article[data-testid="tweet"]';
+const TWEET = 'article:has(a[href*="/status/"])';
+const SEARCH_API = /\/graphql\/[^/]+\/Search/; // SearchTimeline, lalu SearchByRawQuery sejak akhir 2026
+const LOGGED_IN = 'a[href="/home"], a[href="/notifications"]';
 const EMPTY_STATE = '[data-testid="empty_state_header_text"], [data-testid="emptyState"]';
 const LOGIN_WALL = '[data-testid="LoginForm"], [data-testid="login-dialog"], [aria-label="Sign in to X"], input[autocomplete="username"]';
 
@@ -90,6 +92,7 @@ class PlaywrightCrawler {
     this.page = null;
     this.captured = [];          // tweet dari respons API pencarian, belum diproses
     this.apiReadable = false;
+    this.noResults = false;      // X menjawab, tetapi tidak ada tweet yang cocok
     this.rateLimitedUntil = 0;
     this.sessionRejected = false;
   }
@@ -192,11 +195,12 @@ class PlaywrightCrawler {
   }
 
   /**
-   * Halaman X memuat hasil pencarian sebagai JSON. Membacanya lebih lengkap daripada
+   * Hasil pencarian datang sebagai JSON: bagian pertama di dalam HTML, sisanya lewat API. Membacanya lebih lengkap daripada
    * membaca tampilan, karena X hanya menaruh sebagian tweet di halaman pada satu waktu.
    */
   async captureResponse(response) {
-    if (!response.url().includes('/SearchTimeline')) return;
+    const isPage = response.request().resourceType() === 'document';
+    if (!isPage && !SEARCH_API.test(response.url())) return;
     const status = response.status();
     if (status === 429) {
       const reset = Number(response.headers()['x-rate-limit-reset']) * 1000;
@@ -205,8 +209,10 @@ class PlaywrightCrawler {
       this.sessionRejected = true;
     } else if (status === 200) {
       try {
-        const tweets = parseSearchTimeline(await response.json());
+        const tweets = isPage ? parseSearchPage(await response.text()) : parseSearchTimeline(await response.json());
+        if (!tweets) return;
         if (tweets.length) this.apiReadable = true;
+        this.noResults = !tweets.length;
         this.captured.push(...tweets);
       } catch (error) {
         logger.warn(`Respons pencarian tidak terbaca: ${error.message}`);
@@ -300,6 +306,7 @@ class PlaywrightCrawler {
    */
   async collectWindow(url, accept) {
     this.captured = [];
+    this.noResults = false;
     if (this.isCancelled()) return 'cancelled';
 
     await withRetry(
@@ -346,14 +353,19 @@ class PlaywrightCrawler {
         await this.page.waitForTimeout(1500); // beri waktu respons API selesai dibaca
         return 'ready';
       }
-      if (await this.page.locator(EMPTY_STATE).count()) return 'end';
+      if (this.noResults || await this.page.locator(EMPTY_STATE).count()) return 'end';
       await this.page.waitForTimeout(400);
+    }
+    if (await this.page.locator(LOGGED_IN).count()) {
+      throw new CrawlError(
+        'FORMAT_CHANGED', 'Cookie masih berlaku, tetapi susunan halaman X tidak dikenali. X mungkin baru mengubah situsnya.', false
+      );
     }
     throw new CrawlError('LOAD_FAILED', 'Hasil pencarian X tidak kunjung muncul.', true);
   }
 
   async assertSession() {
-    const redirected = /\/(login|i\/flow\/login)/.test(new URL(this.page.url()).pathname);
+    const redirected = /^\/(login|i\/flow\/login|i\/jf\/onboarding)/.test(new URL(this.page.url()).pathname);
     if (this.sessionRejected || redirected || await this.page.locator(LOGIN_WALL).count()) throw loginRequired();
   }
 
