@@ -3,5 +3,5 @@ export const SITE_INFO = {
   name: '',
   role: '',
   email: 'haggaigersom@gmail.com',
-  github: 'https://github.com/Mega-Zinyz/Sentiment-Analisis-Full-Stack'
+  github: 'https://github.com/Mega-Zinyz/Sentiment-Analysis'
 };
