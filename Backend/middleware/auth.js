@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const { getDb } = require('../config/mysql-database');
+const { isBlockedForDemo } = require('../utils/demoAccount');
 
 const JWT_SECRET = process.env.JWT_SECRET || 'your-super-secret-jwt-key-change-in-production';
 
@@ -56,6 +57,10 @@ const authenticateToken = async (req, res, next) => {
     }
     
     const user = users[0];
+
+    if (isBlockedForDemo(user, req.method, req.originalUrl)) {
+      return res.status(403).json({ error: 'Fitur ini dinonaktifkan di akun demo.' });
+    }
     
     // Log authentication only once per user session
     const userKey = `${user.id}_${token.slice(-8)}`;

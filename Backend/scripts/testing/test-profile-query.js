@@ -1,4 +1,4 @@
-const { initDatabase, getDb } = require('../config/mysql-database');
+const { initDatabase, getDb } = require('../../config/mysql-database');
 
 async function testProfileQuery() {
   try {

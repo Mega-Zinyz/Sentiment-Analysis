@@ -33,11 +33,16 @@ export class HeaderComponent implements OnInit {
     return this.authService.isAdmin;
   }
 
+  get isDemo(): boolean {
+    return !!this.currentUser?.email?.endsWith('@demo.invalid');
+  }
+
   toggleMenu() {
     this.isMenuOpen = !this.isMenuOpen;
   }
 
   logout() {
+    this.isMenuOpen = false;
     this.authService.logout().subscribe({
       next: () => {
         console.log('Logout successful');

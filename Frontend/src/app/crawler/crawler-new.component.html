@@ -17,7 +17,7 @@
 
         <div class="page-header">
           <div class="page-title">
-            <h1>🕷️ Data Crawling</h1>
+            <h1>Data Crawling</h1>
             <p>Kelola database tweet untuk analisis sentimen</p>
           </div>
           <button class="btn-primary" (click)="openCreateDialog()">+ Buat Database Baru</button>
@@ -30,7 +30,7 @@
           </div>
         } @else if (collections.length === 0) {
           <div class="empty-hero">
-            <div class="empty-icon">🗄️</div>
+            <div class="empty-icon"><i class="fa-solid fa-database" aria-hidden="true"></i></div>
             <h2>Belum Ada Database Crawling</h2>
             <p>Buat database crawling pertama Anda untuk mulai mengumpulkan tweet dari X.com secara otomatis.</p>
             <button class="btn-primary btn-large" (click)="openCreateDialog()">
@@ -42,11 +42,10 @@
             @for (col of collections; track col.collectionId) {
               <div class="collection-card" (click)="openCollection(col)">
                 <div class="card-top">
-                  <span class="card-icon">🗄️</span>
-                  <span class="status-pill" [class]="'pill-' + col.status">{{ col.status }}</span>
+                  <span class="status-pill" [class]="'pill-' + col.status">{{ col.status | statusLabel }}</span>
                   <div class="card-actions" (click)="$event.stopPropagation()">
-                    <button class="card-action-btn edit" (click)="openEditDialog(col, $event)" title="Edit">✏️</button>
-                    <button class="card-action-btn delete" (click)="deleteCollection(col, $event)" title="Hapus">🗑️</button>
+                    <button class="card-action-btn edit" (click)="openEditDialog(col, $event)" title="Edit"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
+                    <button class="card-action-btn delete" (click)="deleteCollection(col, $event)" title="Hapus"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button>
                   </div>
                 </div>
                 <h3 class="card-name">{{ col.name }}</h3>
@@ -91,21 +90,21 @@
           <button class="btn-back" (click)="goBack()">← Kembali</button>
           <span class="bc-sep">/</span>
           <span class="bc-current">{{ selectedCollection.name }}</span>
-          <span class="status-pill" [class]="'pill-' + selectedCollection.status">{{ selectedCollection.status }}</span>
+          <span class="status-pill" [class]="'pill-' + selectedCollection.status">{{ selectedCollection.status | statusLabel }}</span>
           <div class="breadcrumb-actions">
             <button
               class="btn-export-excel"
               [disabled]="isExportingExcel || !selectedCollection.tweetCount"
               (click)="exportToExcel(selectedCollection)"
               title="Download semua tweet sebagai file Excel">
-              {{ isExportingExcel ? '⏳ Mengekspor...' : '📥 Export Excel' }}
+              {{ isExportingExcel ? 'Mengekspor...' : 'Export Excel' }}
             </button>
             <button
               class="btn-analyze"
               [disabled]="isSendingToAnalysis || !selectedCollection.tweetCount"
               (click)="sendToAnalysis(selectedCollection)"
               title="Kirim tweet ke halaman analisis sentimen">
-              {{ isSendingToAnalysis ? '⏳ Memindahkan...' : '🔬 Analisis Sentimen' }}
+              {{ isSendingToAnalysis ? 'Memindahkan...' : 'Analisis Sentimen' }}
             </button>
           </div>
         </div>
@@ -132,7 +131,7 @@
             }
             @if (selectedCollection.tweetDateMin || selectedCollection.tweetDateMax) {
               <p class="tweet-date-range-info">
-                <strong>📅 Rentang Tweet:</strong>
+                <strong>Rentang Tweet:</strong>
                 <span class="tweet-date-range-badge">
                   {{ formatDateShort(selectedCollection.tweetDateMin) }}
                   →
@@ -161,11 +160,11 @@
               <h3>Monitor Real-time</h3>
             </div>
             @if (isJobActive) {
-              <span class="live-badge">● LIVE</span>
+              <span class="live-badge">LIVE</span>
             } @else if (liveJob?.status === 'completed') {
-              <span class="done-badge">✅ SELESAI</span>
+              <span class="done-badge">SELESAI</span>
             } @else if (liveJob?.status === 'failed') {
-              <span class="fail-badge">❌ GAGAL</span>
+              <span class="fail-badge">GAGAL</span>
             }
           </div>
 
@@ -178,7 +177,7 @@
                   <div class="job-count-text">{{ liveJob.collectedCount }} / {{ liveJob.targetCount }} tweets</div>
                 </div>
                 <span class="status-pill" [class]="'pill-' + liveJob.status">
-                  {{ getStatusIcon(liveJob.status) }} {{ liveJob.status }}
+                  {{ liveJob.status | statusLabel }}
                 </span>
               </div>
 
@@ -195,18 +194,18 @@
 
               @if (isJobActive) {
                 <div class="monitor-actions">
-                  <button class="btn-danger btn-sm" (click)="cancelJob(liveJob.jobId)">⛔ Batalkan Job</button>
+                  <button class="btn-danger btn-sm" (click)="cancelJob(liveJob.jobId)">Batalkan Job</button>
                 </div>
               }
               @if (liveJob.status === 'failed' || liveJob.status === 'suspended') {
                 <div class="monitor-actions">
-                  <button class="btn-warning btn-sm" (click)="resumeJob(liveJob.jobId)">🔄 Lanjutkan Job</button>
+                  <button class="btn-warning btn-sm" (click)="resumeJob(liveJob.jobId)">Lanjutkan Job</button>
                 </div>
               }
             </div>
           } @else {
             <div class="monitor-idle">
-              <span class="idle-icon">📡</span>
+              <span class="idle-icon"><i class="fa-solid fa-satellite-dish" aria-hidden="true"></i></span>
               <p>Tidak ada proses aktif. Mulai crawl untuk melihat progress secara real-time di sini.</p>
             </div>
           }
@@ -215,10 +214,10 @@
           <div class="log-terminal">
             <div class="log-term-header">
               <span>
-                📟 Log Aktivitas
+                Log Aktivitas
                 @if (viewingJobId) {
                   <span class="log-job-badge">Job {{ shortJobId(viewingJobId) }}</span>
-                  <button class="btn-clear" style="margin-left:4px" (click)="viewingJobId = null" title="Kembali ke log sistem">✕</button>
+                  <button class="btn-clear" style="margin-left:4px" (click)="viewingJobId = null" title="Kembali ke log sistem"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
                 }
               </span>
               @if (activeLogs.length > 0) {
@@ -241,19 +240,19 @@
         <!-- ============ CRAWL FORM (collapsible) ============ -->
         <div class="section-card">
           <div class="section-header">
-            <h3>🚀 Mulai Crawl Baru</h3>
+            <h3>Mulai Crawl Baru</h3>
             <button
               class="btn-toggle"
               (click)="showCrawlForm = !showCrawlForm"
               [disabled]="isJobActive"
               [title]="isJobActive ? 'Tunggu job selesai terlebih dahulu' : ''">
-              {{ showCrawlForm ? '▲ Tutup' : '▼ Buka Form' }}
+              {{ showCrawlForm ? 'Tutup' : 'Buka Form' }}
             </button>
           </div>
 
           @if (isJobActive) {
             <div class="form-blocked-notice">
-              ⏳ Job sedang berjalan — tunggu selesai sebelum memulai crawl baru.
+              Job sedang berjalan — tunggu selesai sebelum memulai crawl baru.
             </div>
           }
 
@@ -263,7 +262,7 @@
                 <label>Keyword <span class="required">*</span></label>
                 <div class="keyword-tag-input" [class.kti-disabled]="isSubmitting">
                   @for (kw of crawlKeywords; track kw; let i = $index) {
-                    <span class="kw-chip">{{ kw }}<button type="button" class="kw-chip-remove" (click)="removeCrawlKeyword(i)">✕</button></span>
+                    <span class="kw-chip">{{ kw }}<button type="button" class="kw-chip-remove" (click)="removeCrawlKeyword(i)"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></span>
                   }
                   <input
                     type="text"
@@ -305,7 +304,7 @@
                       <input type="checkbox" [(ngModel)]="langId" [disabled]="isSubmitting" />
                       <span>Bahasa Indonesia saja</span>
                       <code class="filter-code">lang:id</code>
-                      <span class="filter-warn">⚠ bisa menghilangkan banyak tweet</span>
+                      <span class="filter-warn">bisa menghilangkan banyak tweet</span>
                     </label>
                   </div>
                 </div>
@@ -324,7 +323,7 @@
               @if (sinceDate || untilDate) {
                 @if (isMultiMonth) {
                   <div class="date-hint date-hint-multi">
-                    📅 Rentang mencakup <strong>{{ monthlyChunks.length }} bulan</strong> — akan membuat <strong>{{ monthlyChunks.length }} job</strong> otomatis (1 per bulan, ~{{ monthlyChunks.length * targetCount }} tweet total)
+                    Rentang mencakup <strong>{{ monthlyChunks.length }} bulan</strong> — akan membuat <strong>{{ monthlyChunks.length }} job</strong> otomatis (1 per bulan, ~{{ monthlyChunks.length * targetCount }} tweet total)
                     <div class="month-chips">
                       @for (chunk of monthlyChunks.slice(0, 8); track chunk.since) {
                         <span class="month-chip">{{ chunk.label }}</span>
@@ -336,7 +335,7 @@
                   </div>
                 } @else {
                   <div class="date-hint">
-                    📅 Mengumpulkan tweet
+                    Mengumpulkan tweet
                     @if (sinceDate) { dari <strong>{{ sinceDate }}</strong> }
                     @if (untilDate) { sampai <strong>{{ untilDate }}</strong> (inklusif) }
                   </div>
@@ -346,9 +345,9 @@
               @if (credentialsLoaded) {
                 <div class="credentials-info-row">
                   @if (cookieStatus?.hasCookies) {
-                    <span class="cred-ok">🍪 Session X.com aktif — <strong>{{ cookieStatus!.count }} cookies</strong></span>
+                    <span class="cred-ok">Session X.com aktif — <strong>{{ cookieStatus!.count }} cookies</strong></span>
                   } @else {
-                    <span class="cred-missing">⚠️ Belum ada session X.com — <a routerLink="/profile">import cookies di Profil</a> untuk hasil lebih banyak</span>
+                    <span class="cred-missing">Belum ada session X.com — <a routerLink="/profile">impor cookie di Profil</a> dulu, karena pencarian X mewajibkan login</span>
                   }
                 </div>
               }
@@ -357,13 +356,13 @@
                 <button
                   class="btn-primary"
                   (click)="submitCrawlJob()"
-                  [disabled]="isSubmitting || crawlKeywords.length === 0">
+                  [disabled]="isSubmitting || crawlKeywords.length === 0 || (credentialsLoaded && !cookieStatus?.hasCookies)">
                   @if (isSubmitting) {
-                    <span>⏳ Mengirim...</span>
+                    <span>Mengirim...</span>
                   } @else if (isMultiMonth) {
-                    <span>🚀 Mulai {{ monthlyChunks.length }} Job (per bulan)</span>
+                    <span>Mulai {{ monthlyChunks.length }} Job (per bulan)</span>
                   } @else {
-                    <span>🚀 Mulai Crawl</span>
+                    <span>Mulai Crawl</span>
                   }
                 </button>
                 <button class="btn-secondary" (click)="showCrawlForm = false" [disabled]="isSubmitting">
@@ -378,17 +377,17 @@
         @if (jobs.length > 0) {
           <div class="section-card">
             <div class="section-header">
-              <h3>📈 History Jobs <span class="count-chip">{{ jobs.length }}</span></h3>
+              <h3>History Jobs <span class="count-chip">{{ jobs.length }}</span></h3>
               <div class="section-header-actions">
                 <input
                   class="job-search-input"
                   type="text"
                   [(ngModel)]="jobSearchQuery"
                   (ngModelChange)="onJobSearchChange()"
-                  placeholder="🔍 Cari keyword, ID, status..." />
+                  placeholder="Cari keyword, ID, status..." />
                 @if (hasActiveJobs) {
                   <button class="btn-stop-all" (click)="stopAllJobs()" title="Hentikan paksa semua job yang sedang berjalan atau dalam antrian">
-                    ⛔ Hentikan Semua
+                    Hentikan Semua
                   </button>
                 }
               </div>
@@ -423,8 +422,8 @@
                         <td class="job-kw-cell">
                           <span class="keyword-cell">{{ job.keyword }}</span>
                           <span class="job-short-id" [title]="job.jobId">{{ shortJobId(job.jobId) }}</span>
-                          @if (job.statusMessage && (job.status === 'failed' || job.status === 'suspended' || job.status === 'error')) {
-                            <span class="job-err-msg" [title]="job.statusMessage">⚠ {{ job.statusMessage | slice:0:60 }}{{ job.statusMessage!.length > 60 ? '…' : '' }}</span>
+                          @if (job.statusMessage && job.status !== 'processing') {
+                            <span class="job-err-msg" [title]="job.statusMessage">{{ job.statusMessage | slice:0:60 }}{{ job.statusMessage!.length > 60 ? '…' : '' }}</span>
                           }
                         </td>
 
@@ -440,7 +439,7 @@
                         <!-- Status pill -->
                         <td>
                           <span class="status-pill" [class]="'pill-' + job.status">
-                            {{ getStatusIcon(job.status) }} {{ job.status }}
+                            {{ job.status | statusLabel }}
                           </span>
                         </td>
 
@@ -465,10 +464,10 @@
                             <span class="time-label">Selesai</span>
                             <span class="time-val">{{ formatDate(job.completedAt) }}</span>
                             @if (jobDuration(job)) {
-                              <span class="time-duration">⏱ {{ jobDuration(job) }}</span>
+                              <span class="time-duration">{{ jobDuration(job) }}</span>
                             }
                           } @else if (job.status === 'processing') {
-                            <span class="time-duration running">⏳ Berjalan…</span>
+                            <span class="time-duration running">Berjalan…</span>
                           }
                         </td>
 
@@ -479,18 +478,18 @@
                             <button class="btn-icon btn-info"
                               [class.active]="viewingJobId === job.jobId"
                               (click)="viewJobLog(job.jobId)"
-                              title="Lihat log job ini">📋</button>
+                              title="Lihat log job ini"><i class="fa-solid fa-list" aria-hidden="true"></i></button>
                           }
                           @if (job.status === 'processing' || job.status === 'queued') {
-                            <button class="btn-icon btn-danger" (click)="cancelJob(job.jobId)" title="Batalkan">⛔</button>
-                            <button class="btn-icon btn-info" (click)="trackJob(job)" title="Pantau di monitor">👁️</button>
+                            <button class="btn-icon btn-danger" (click)="cancelJob(job.jobId)" title="Batalkan"><i class="fa-solid fa-ban" aria-hidden="true"></i></button>
+                            <button class="btn-icon btn-info" (click)="trackJob(job)" title="Pantau di monitor"><i class="fa-solid fa-eye" aria-hidden="true"></i></button>
                           }
                           @if (job.status === 'failed' || job.status === 'suspended') {
                             <button
                               class="btn-icon btn-warning"
                               (click)="resumeJob(job.jobId)"
                               [title]="formatDateRange(job.sinceDate, job.untilDate) ? ('Ulangi: ' + formatDateRange(job.sinceDate, job.untilDate)) : 'Ulangi crawl'">
-                              🔄
+                              <i class="fa-solid fa-rotate-right" aria-hidden="true"></i>
                             </button>
                           }
                         </td>
@@ -519,25 +518,25 @@
         <div class="section-card tweets-section" id="tweets-section">
           <div class="section-header">
             <h3>
-              📱 Tweets Terkumpul
+              Tweets Terkumpul
               <span class="count-chip">{{ collectionTotalTweets || selectedCollection.tweetCount || 0 }}</span>
             </h3>
             <div class="tweets-header-actions">
               @if (hasSelectedTweets) {
                 <button class="btn-danger btn-sm" (click)="bulkDeleteTweets()">
-                  🗑️ Hapus {{ selectedCount }} Dipilih
+                  Hapus {{ selectedCount }} Dipilih
                 </button>
               }
               <button
                 class="btn-secondary btn-sm"
                 (click)="loadCollectionTweets(selectedCollection!.collectionId, 1)">
-                🔄 Refresh
+                Refresh
               </button>
             </div>
           </div>
 
           @if (isLoadingTweets) {
-            <div class="loading-inline">⏳ Memuat tweets...</div>
+            <div class="loading-inline">Memuat tweets...</div>
           } @else if (collectionTweets.length > 0) {
 
             <!-- Select-all row -->
@@ -569,15 +568,15 @@
                       <div class="tweet-dates">
                         @if (tweet.createdAt) {
                           <span class="tweet-date tweet-date-real" title="Tanggal tweet di X.com">
-                            📅 {{ formatDate(tweet.createdAt) }}
+                            {{ formatDate(tweet.createdAt) }}
                           </span>
                         } @else {
                           <span class="tweet-date tweet-date-import" title="Tanggal diimport (tanggal asli tidak tersedia)">
-                            📥 {{ formatDate(tweet.importedAt) }}
+                            {{ formatDate(tweet.importedAt) }}
                           </span>
                         }
                       </div>
-                      <button class="tweet-delete-btn" (click)="deleteTweet(tweet.id)" title="Hapus tweet">🗑️</button>
+                      <button class="tweet-delete-btn" (click)="deleteTweet(tweet.id)" title="Hapus tweet"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button>
                     </div>
                     <p class="tweet-text">{{ tweet.text }}</p>
                     @if (tweet.url) {
@@ -629,7 +628,7 @@
             <div class="empty-tweets">
               <p>Belum ada tweet yang terkumpul dalam database ini.</p>
               <button class="btn-primary btn-sm" (click)="showCrawlForm = true">
-                🚀 Mulai Crawl Sekarang
+                Mulai Crawl Sekarang
               </button>
             </div>
           }
@@ -645,8 +644,8 @@
       <div class="modal-overlay" (click)="showCreateDialog = false">
         <div class="modal-box" (click)="$event.stopPropagation()">
           <div class="modal-header">
-            <h3>🗄️ Buat Database Crawling Baru</h3>
-            <button class="modal-close" (click)="showCreateDialog = false">✕</button>
+            <h3>Buat Database Crawling Baru</h3>
+            <button class="modal-close" (click)="showCreateDialog = false"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
           </div>
 
           <div class="form-group">
@@ -674,7 +673,7 @@
           </div>
 
           <div class="modal-footer">
-            <button class="btn-primary" (click)="createCollection()">✅ Buat Database</button>
+            <button class="btn-primary" (click)="createCollection()">Buat Database</button>
             <button class="btn-secondary" (click)="showCreateDialog = false">Batal</button>
           </div>
         </div>
@@ -688,8 +687,8 @@
       <div class="modal-overlay" (click)="showEditDialog = false">
         <div class="modal-box" (click)="$event.stopPropagation()">
           <div class="modal-header">
-            <h3>✏️ Edit Database Crawling</h3>
-            <button class="modal-close" (click)="showEditDialog = false">✕</button>
+            <h3>Edit Database Crawling</h3>
+            <button class="modal-close" (click)="showEditDialog = false"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
           </div>
 
           <div class="form-group">
@@ -717,7 +716,7 @@
           </div>
 
           <div class="modal-footer">
-            <button class="btn-primary" (click)="saveEditCollection()">💾 Simpan</button>
+            <button class="btn-primary" (click)="saveEditCollection()">Simpan</button>
             <button class="btn-secondary" (click)="showEditDialog = false">Batal</button>
           </div>
         </div>

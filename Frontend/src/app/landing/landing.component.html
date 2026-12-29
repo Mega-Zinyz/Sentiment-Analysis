@@ -1,0 +1,92 @@
+<div class="page">
+  <header class="top">
+    <span class="brand">Analisis Sentimen</span>
+    <a routerLink="/login">Masuk</a>
+  </header>
+
+  <section class="intro">
+    <h1>Membaca sentimen dari ribuan teks berbahasa Indonesia</h1>
+    <p>
+      Unggah kumpulan tweet atau komentar, beri label otomatis dengan kamus InSet,
+      lalu lihat sebaran sentimen dan hasil evaluasi modelnya.
+    </p>
+    <div class="actions">
+      <button type="button" (click)="startDemo()" [disabled]="loading">
+        {{ loading ? 'Menyiapkan demo...' : 'Coba Demo' }}
+      </button>
+      <span>Tanpa mendaftar. Sudah berisi contoh data.</span>
+    </div>
+    <p *ngIf="error" class="error" role="alert">{{ error }}</p>
+  </section>
+
+  <section class="preview" aria-labelledby="preview-title">
+    <div class="preview-head">
+      <h2 id="preview-title">Indonesia Emas 2045</h2>
+      <span>Contoh hasil analisis, {{ total | number }} tweet</span>
+    </div>
+
+    <div class="strip" aria-hidden="true">
+      <span *ngFor="let d of distribution" [class]="d.key" [style.flex-grow]="d.count"></span>
+    </div>
+    <dl class="figures">
+      <div *ngFor="let d of distribution">
+        <dt><i [class]="d.key" aria-hidden="true"></i>{{ d.label }}</dt>
+        <dd>{{ d.count }} <small>{{ d.count / total | percent:'1.0-1' }}</small></dd>
+      </div>
+    </dl>
+
+    <table>
+      <thead><tr><th>Teks</th><th>Sentimen</th><th class="num">Keyakinan</th></tr></thead>
+      <tbody>
+        <tr *ngFor="let s of samples">
+          <td>{{ s.text }}</td>
+          <td><span class="tag" [class]="s.key">{{ s.label }}</span></td>
+          <td class="num">{{ s.confidence }}%</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="flow">
+    <h2>Cara kerja</h2>
+    <ol>
+      <li><strong>Kumpulkan</strong> Unggah CSV, Excel, atau teks, atau ambil tweet lewat crawler.</li>
+      <li><strong>Labeli</strong> Skor kamus InSet dengan ambang yang bisa diatur, atau beri label manual.</li>
+      <li><strong>Latih dan prediksi</strong> TF-IDF dengan Complement Naive Bayes, dibandingkan dengan model baseline.</li>
+      <li><strong>Evaluasi</strong> Confusion matrix, precision, recall, F1, dan ekspor ke Excel.</li>
+    </ol>
+  </section>
+
+  <section class="screens">
+    <figure>
+      <img src="preview/hasil.png" alt="Halaman wawasan berisi grafik sebaran sentimen dan keyakinan model" width="1366" height="860" loading="lazy">
+      <figcaption>Wawasan per analisis: sebaran sentimen, kata kunci, dan validasi.</figcaption>
+    </figure>
+    <figure>
+      <img src="preview/admin.png" alt="Panel admin berisi daftar pengguna beserta peran dan statusnya" width="1366" height="860" loading="lazy">
+      <figcaption>Panel admin: pengguna, peran, dan status akun.</figcaption>
+    </figure>
+  </section>
+
+  <section class="about">
+    <div>
+      <h2>Tentang proyek</h2>
+      <p>
+        Dibangun sebagai proyek skripsi. Mencakup antarmuka web, REST API, basis data,
+        antrean proses, dan pemodelan teks dalam satu sistem.
+      </p>
+      <p *ngIf="info.name"><strong>{{ info.name }}</strong><span *ngIf="info.role">, {{ info.role }}</span></p>
+      <p class="contact">
+        <a *ngIf="info.email" [href]="'mailto:' + info.email">{{ info.email }}</a>
+        <a *ngIf="info.github" [href]="info.github" target="_blank" rel="noopener">Kode di GitHub</a>
+      </p>
+    </div>
+    <dl class="stack">
+      <div><dt>Antarmuka</dt><dd>Angular 20, Chart.js</dd></div>
+      <div><dt>API</dt><dd>Node.js, Express, Socket.IO</dd></div>
+      <div><dt>Data</dt><dd>MySQL 8, Redis</dd></div>
+      <div><dt>Model</dt><dd>Python, scikit-learn, Sastrawi</dd></div>
+      <div><dt>Deploy</dt><dd>Docker, Nginx, GitHub Actions</dd></div>
+    </dl>
+  </section>
+</div>

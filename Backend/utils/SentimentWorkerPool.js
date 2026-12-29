@@ -1,17 +1,17 @@
 const { spawn } = require('child_process');
 const path = require('path');
 const os = require('os');
+const { pythonPath, getPythonEnv } = require('./pythonRunner');
 
-// Use python3 for Docker/Linux, or python/python3 for local development
-// Set PYTHON_PATH environment variable to override (e.g., for custom Windows Python path)
-const pythonPath = process.env.PYTHON_PATH || (os.platform() === 'win32' ? 'python' : 'python3');
+// Dua sampai empat proses, menyisakan satu inti CPU untuk server.
+const DEFAULT_POOL_SIZE = Math.max(2, Math.min(4, os.cpus().length - 1));
 
 /**
  * Manages a pool of persistent Python sentiment analysis workers.
  * Each worker loads the model once and processes batches via JSON messages.
  */
 class SentimentWorkerPool {
-  constructor(poolSize = 2) {
+  constructor(poolSize = DEFAULT_POOL_SIZE) {
     this.poolSize = poolSize;
     this.workers = [];
     this.availableWorkers = [];
@@ -28,17 +28,10 @@ class SentimentWorkerPool {
   async initialize() {
     console.log(`🔄 Initializing sentiment worker pool with ${this.poolSize} workers...`);
     
-    for (let i = 0; i < this.poolSize; i++) {
-      try {
-        const worker = await this.createWorker(i);
-        this.workers.push(worker);
-        this.availableWorkers.push(worker);
-        console.log(`✅ Worker ${i} initialized successfully`);
-      } catch (error) {
-        console.error(`❌ Failed to initialize worker ${i}:`, error.message);
-        throw error;
-      }
-    }
+    this.workers = await Promise.all(
+      Array.from({ length: this.poolSize }, (_, id) => this.createWorker(id))
+    );
+    this.availableWorkers = [...this.workers];
     
     console.log(`🎉 Sentiment worker pool ready with ${this.workers.length} workers`);
   }
@@ -57,26 +50,10 @@ class SentimentWorkerPool {
         requestCounter: 0
       };
       
-      // Clean environment for Python
-      const cleanEnv = {};
-      for (const [key, value] of Object.entries(process.env)) {
-        if (typeof value === 'string') {
-          cleanEnv[key] = value.replace(/[\u{1F300}-\u{1F9FF}]/gu, '').replace(/[^\x00-\x7F]/g, '');
-        } else {
-          cleanEnv[key] = value;
-        }
-      }
-      
       // Spawn Python worker
       worker.process = spawn(pythonPath, [this.workerScript], {
         stdio: ['pipe', 'pipe', 'pipe'],
-        env: {
-          ...cleanEnv,
-          PYTHONIOENCODING: 'utf-8',
-          PYTHONUNBUFFERED: '1',
-          LC_ALL: 'en_US.UTF-8',
-          LANG: 'en_US.UTF-8'
-        }
+        env: getPythonEnv()
       });
       
       let initTimeout = setTimeout(() => {
@@ -192,6 +169,7 @@ class SentimentWorkerPool {
       if (index > -1) {
         this.workers[index] = newWorker;
         this.availableWorkers.push(newWorker);
+        this.processNextRequest();
       }
       
       console.log(`✅ Worker ${oldWorker.id} restarted successfully`);
@@ -255,19 +233,6 @@ class SentimentWorkerPool {
       this.availableWorkers.push(worker);
       request.reject(error);
     }
-  }
-  
-  /**
-   * Get pool statistics
-   */
-  getStats() {
-    return {
-      totalWorkers: this.workers.length,
-      availableWorkers: this.availableWorkers.length,
-      busyWorkers: this.workers.filter(w => w.isBusy).length,
-      queueLength: this.requestQueue.length,
-      readyWorkers: this.workers.filter(w => w.isReady).length
-    };
   }
   
   /**

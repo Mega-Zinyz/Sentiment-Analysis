@@ -1,57 +1,26 @@
-<div class="app-component" data-component="login">
-<div class="login-container">
-  <div class="login-card">
-    <div class="login-header">
-      <h1>🔐 Login</h1>
-      <p>Masuk ke akun analisis sentimen Anda</p>
-    </div>
+<div class="auth app-component" data-component="login">
+  <a routerLink="/" class="back">← Halaman depan</a>
+  <h1>Login</h1>
+  <p class="lead">Masuk untuk mengelola data dan analisis Anda.</p>
 
-    <form (ngSubmit)="onSubmit()" class="login-form">
-      <div class="form-group">
-        <label for="username">Nama Pengguna</label>
-        <input
-          type="text"
-          id="username"
-          name="username"
-          [(ngModel)]="username"
-          placeholder="Masukkan nama pengguna"
-          class="form-input"
-          required
-          [disabled]="loading">
-      </div>
+  <form (ngSubmit)="onSubmit()">
+    <label for="username">Nama Pengguna</label>
+    <input type="text" id="username" name="username" [(ngModel)]="username"
+           autocomplete="username" required [disabled]="loading">
 
-      <div class="form-group">
-        <label for="password">Kata Sandi</label>
-        <input
-          type="password"
-          id="password"
-          name="password"
-          [(ngModel)]="password"
-          placeholder="Masukkan kata sandi"
-          class="form-input"
-          required
-          [disabled]="loading">
-      </div>
+    <label for="password">Kata Sandi</label>
+    <input type="password" id="password" name="password" [(ngModel)]="password"
+           autocomplete="current-password" required [disabled]="loading">
 
-      <div *ngIf="error" class="error-message">
-        {{ error }}
-      </div>
+    <div *ngIf="error" class="error-message" role="alert">{{ error }}</div>
 
-      <button
-        type="submit"
-        class="login-button"
-        [disabled]="loading || !username || !password">
-        <span *ngIf="loading">⏳ Memproses...</span>
-        <span *ngIf="!loading">🚀 Masuk</span>
-      </button>
-    </form>
+    <button type="submit" class="submit" [disabled]="loading || !username || !password">
+      {{ loading ? 'Memproses...' : 'Masuk' }}
+    </button>
+  </form>
 
-    <div class="login-footer">
-      <p>Belum punya akun?</p>
-      <button type="button" (click)="goToRegister()" class="register-link" [disabled]="loading">
-        📝 Buat Akun
-      </button>
-    </div>
+  <div class="switch">
+    Belum punya akun?
+    <button type="button" (click)="goToRegister()" [disabled]="loading">Buat Akun</button>
   </div>
-</div>
 </div>

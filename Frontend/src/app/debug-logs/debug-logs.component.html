@@ -6,7 +6,7 @@
 
   <div class="controls">
     <label>Lines to fetch: <input type="number" [(ngModel)]="n" min="1" max="500"></label>
-    <button (click)="refresh()" [disabled]="loading">🔄 Refresh</button>
+    <button (click)="refresh()" [disabled]="loading">Refresh</button>
   </div>
 
   <div *ngIf="loading" class="loading">Loading...</div>

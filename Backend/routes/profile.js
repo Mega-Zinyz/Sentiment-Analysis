@@ -1,7 +1,6 @@
 const { getDb } = require('../config/mysql-database');
 const bcrypt = require('bcryptjs');
 const AuditLogger = require('../utils/auditLogger');
-const PlaywrightCrawler = require('../crawlers/playwright-crawler');
 const { encryptCredentials, decryptCredentials, maskSensitiveValue } = require('../utils/encryption');
 
 // Get user profile

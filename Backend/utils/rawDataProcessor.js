@@ -98,8 +98,10 @@ function parseLegacyFormat(rawData) {
       return parseTabSeparatedFormat(cleanRawData);
     }
     
-    // Check if this is comma-separated format
-    if (cleanRawData.includes(',') && !cleanRawData.match(/^\d{4}-\d{2}-\d{2}\s\d{2}:\d{2}:\d{2}/)) {
+    // Comma-separated format always starts with a date. Without this check, any
+    // ordinary sentence containing a comma would be split into columns.
+    const startsWithDate = /^"?(\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{4}|[A-Z][a-z]{2} [A-Z][a-z]{2} \d{1,2} )/.test(cleanRawData);
+    if (startsWithDate && cleanRawData.includes(',') && !cleanRawData.match(/^\d{4}-\d{2}-\d{2}\s\d{2}:\d{2}:\d{2}/)) {
       return parseCommaSeparatedFormat(cleanRawData);
     }
     
@@ -310,14 +312,14 @@ function parseSpaceSeparatedFormat(cleanRawData) {
       }
     }
     
-    // If all parsing fails, return the raw data as message
+    // No columns found: treat the line as plain text (e.g. pasted sentences)
     return {
       timestamp: null,
       username: 'unknown',
       message: cleanRawData,
       number: null,
-      success: false,
-      format: 'legacy_space'
+      success: !timestampMatch && /\p{L}/u.test(cleanRawData),
+      format: 'plain_text'
     };
     
   } catch (error) {
@@ -333,148 +335,8 @@ function parseSpaceSeparatedFormat(cleanRawData) {
   }
 }
 
-/**
- * Clean message text by removing URLs, mentions, hashtags, etc.
- * @param {string} message - Raw message text
- * @returns {string} Cleaned message text
- */
-function cleanMessageText(message) {
-  try {
-    let cleanText = message;
-    
-    // Remove URLs (http, https, t.co links)
-    cleanText = cleanText.replace(/https?:\/\/[^\s]+/g, '');
-    cleanText = cleanText.replace(/t\.co\/[^\s]+/g, '');
-    
-    // Remove @mentions completely
-    cleanText = cleanText.replace(/@\w+/g, '');
-    
-    // Remove hashtags completely (including the text)
-    cleanText = cleanText.replace(/#\w+/g, '');
-    
-    // Remove extra quotes
-    cleanText = cleanText.replace(/"/g, '');
-    
-    // Remove RT (retweet indicators)
-    cleanText = cleanText.replace(/\bRT\b/g, '');
-    
-    // Remove excessive whitespace and trim
-    cleanText = cleanText.replace(/\s+/g, ' ').trim();
-    
-    return cleanText;
-    
-  } catch (error) {
-    console.error('Error cleaning message text:', error);
-    return message; // Return original if cleaning fails
-  }
-}
-
-/**
- * Process array of raw Twitter data
- * @param {string[]} rawDataArray - Array of raw Twitter data strings
- * @returns {object[]} Array of processed data objects
- */
-function processRawDataBatch(rawDataArray) {
-  if (!Array.isArray(rawDataArray)) {
-    throw new Error('Input must be an array of strings');
-  }
-  
-  console.log(`🔄 Processing ${rawDataArray.length} raw data items...`);
-  const startTime = Date.now();
-  
-  const processedItems = [];
-  let validCount = 0;
-  let invalidCount = 0;
-  
-  // Process all items synchronously for maximum speed
-  for (let index = 0; index < rawDataArray.length; index++) {
-    try {
-      const rawData = rawDataArray[index];
-      const parsed = parseRawTwitterData(rawData);
-      const cleanText = cleanMessageText(parsed.message);
-      
-      const processedItem = {
-        id: index + 1,
-        rawData: rawData,
-        timestamp: parsed.timestamp,
-        username: parsed.username,
-        originalMessage: parsed.message,
-        cleanText: cleanText,
-        parseSuccess: parsed.success,
-        hasContent: cleanText.length > 3 // Minimum 3 characters
-      };
-      
-      if (processedItem.hasContent) {
-        processedItems.push(processedItem);
-        validCount++;
-      } else {
-        invalidCount++;
-      }
-      
-      // Log progress every 1000 items for large datasets
-      if ((index + 1) % 1000 === 0) {
-        const elapsed = Date.now() - startTime;
-        const itemsPerMs = (index + 1) / elapsed;
-        const remainingItems = rawDataArray.length - (index + 1);
-        const estimatedTimeRemaining = Math.round(remainingItems / itemsPerMs / 1000);
-        
-        console.log(`📊 Processing progress: ${index + 1}/${rawDataArray.length} (${Math.round((index + 1) / rawDataArray.length * 100)}%) - Valid: ${validCount}, Invalid: ${invalidCount} - ETA: ${estimatedTimeRemaining}s`);
-      }
-      
-    } catch (error) {
-      console.error(`❌ Error processing item ${index + 1}:`, error.message);
-      invalidCount++;
-    }
-  }
-  
-  const totalTime = Math.round((Date.now() - startTime) / 1000);
-  console.log(`✅ Processing complete: ${validCount} valid items, ${invalidCount} invalid items in ${totalTime}s`);
-  
-  return processedItems;
-}
-
-/**
- * Validate raw Twitter data format
- * @param {string} rawData - Raw Twitter data string
- * @returns {object} Validation result
- */
-function validateRawData(rawData) {
-  if (!rawData || typeof rawData !== 'string') {
-    return {
-      valid: false,
-      error: 'Input must be a non-empty string'
-    };
-  }
-  
-  const parsed = parseRawTwitterData(rawData);
-  const cleanText = cleanMessageText(parsed.message);
-  
-  if (cleanText.length === 0) {
-    return {
-      valid: false,
-      error: 'No meaningful content found after cleaning'
-    };
-  }
-  
-  if (cleanText.length < 3) {
-    return {
-      valid: false,
-      error: 'Content too short for sentiment analysis'
-    };
-  }
-  
-  return {
-    valid: true,
-    parsed: parsed,
-    cleanText: cleanText
-  };
-}
-
 module.exports = {
   parseRawTwitterData,
-  cleanMessageText,
-  processRawDataBatch,
-  validateRawData,
   parseTabSeparatedFormat,
   parseCommaSeparatedFormat,
   parseSpaceSeparatedFormat

@@ -170,11 +170,6 @@ export class TrainDataComponent implements OnInit {
     return Math.ceil(this.allWords.length / this.wordsItemsPerPage);
   }
 
-  // Words page numbers array
-  get wordsPageNumbers(): number[] {
-    return Array.from({ length: this.wordsTotalPages }, (_, i) => i + 1);
-  }
-
   // Computed property for all samples combined (unfiltered)
   get allSamples(): Sample[] {
     return [
@@ -215,14 +210,6 @@ export class TrainDataComponent implements OnInit {
     if (current < total - 2) pages.push(null);
     pages.push(total);
     return pages;
-  }
-
-  // Pagination methods for words
-  goToWordsPage(page: number) {
-    if (page >= 1 && page <= this.wordsTotalPages) {
-      this.wordsCurrentPage = page;
-      this.editingWord = null; // Cancel any editing when changing pages
-    }
   }
 
   previousWordsPage() {

@@ -1,8 +1,11 @@
 const express = require('express');
 const router = express.Router();
-const { submitCrawlJob, cancelCrawlJob, stopAllJobs, getJobStatus, getUserJobs } = require('../utils/job-queue');
+const { v4: uuidv4 } = require('uuid');
+const {
+  MAX_TARGET, requireXSession, submitCrawlJob, resumeCrawlJob, cancelCrawlJob, stopAllJobs, getJobStatus, getUserJobs
+} = require('../utils/job-queue');
 const { getDb } = require('../config/mysql-database');
-const XLSX = require('xlsx');
+const { sendExcel, crawlerTweetToRow, toIso } = require('../utils/excelResponse');
 
 const parseCrawlerConfig = (config) => {
   if (!config) return {};
@@ -16,6 +19,18 @@ const parseCrawlerConfig = (config) => {
   return config;
 };
 
+const ERROR_STATUS = { LOGIN_REQUIRED: 400, TOO_MANY_JOBS: 409, JOB_ALREADY_RUNNING: 409, SERVER_BUSY: 429 };
+
+function sendCrawlError(res, error, fallback) {
+  const status = ERROR_STATUS[error.code] || 500;
+  const message = status === 500 ? fallback : error.message;
+  if (status === 500) console.error(fallback, error);
+  res.status(status).json({ success: false, error: message, message, code: status === 500 ? undefined : error.code });
+}
+
+/** Tanggal kalender YYYY-MM-DD yang benar-benar ada. */
+const isDay = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value) && new Date(value).toJSON()?.slice(0, 10) === value;
+
 /**
  * Start a new crawling job
  * POST /api/crawler/start
@@ -23,60 +38,26 @@ const parseCrawlerConfig = (config) => {
 router.post('/start', async (req, res) => {
   try {
     const userId = req.user.userId;
-    const {
-      keyword,
-      targetCount = 100,
-      config = {},
-      sinceDate,
-      untilDate,
-      collectionId,
-    } = req.body;
+    const { sinceDate = null, untilDate = null, collectionId } = req.body;
+    const keyword = typeof req.body.keyword === 'string' ? req.body.keyword.trim() : '';
+    const targetCount = Number(req.body.targetCount ?? 100);
 
-    if (!keyword) {
-      return res.status(400).json({ error: 'Keyword is required', message: 'Keyword is required' });
-    }
+    const invalid =
+      (keyword.length < 2 || keyword.length > 255) ? 'Kata kunci harus 2 sampai 255 karakter' :
+      (sinceDate && !isDay(sinceDate)) ? 'Tanggal awal tidak valid' :
+      (untilDate && !isDay(untilDate)) ? 'Tanggal akhir tidak valid' :
+      (sinceDate && untilDate && sinceDate > untilDate) ? 'Tanggal awal harus sebelum tanggal akhir' :
+      (!Number.isInteger(targetCount) || targetCount < 10 || targetCount > MAX_TARGET)
+        ? `Target harus 10 sampai ${MAX_TARGET} tweet per job` : null;
+    if (invalid) return res.status(400).json({ error: invalid, message: invalid });
 
-    if (sinceDate && isNaN(Date.parse(sinceDate))) {
-      return res.status(400).json({ error: 'Invalid start date', message: 'Invalid start date' });
-    }
-
-    if (untilDate && isNaN(Date.parse(untilDate))) {
-      return res.status(400).json({ error: 'Invalid end date', message: 'Invalid end date' });
-    }
-
-    if (sinceDate && untilDate && new Date(sinceDate) > new Date(untilDate)) {
-      return res.status(400).json({ error: 'Start date must be before or equal to end date', message: 'Start date must be before or equal to end date' });
-    }
-
-    if (keyword.length < 2) {
-      return res.status(400).json({ error: 'Keyword must be at least 2 characters', message: 'Keyword must be at least 2 characters' });
-    }
-    
-    if (targetCount < 10 || targetCount > 10000) {
-      return res.status(400).json({ error: 'Target count must be between 10 and 10000', message: 'Target count must be between 10 and 10000' });
-    }
-
-    // Load X.com session cookies from database
-    let xCookies = null;
-    try {
-      const db = getDb();
-      const [creds] = await db.execute(
-        'SELECT x_cookies FROM user_api_credentials WHERE user_id = ? AND is_active = TRUE LIMIT 1',
-        [userId]
-      );
-      if (creds.length > 0 && creds[0].x_cookies) {
-        xCookies = JSON.parse(creds[0].x_cookies);
-        console.log(`[CRAWLER] Loaded ${xCookies.length} session cookies from DB`);
-      }
-    } catch (credErr) {
-      console.warn('Could not load X.com cookies from DB:', credErr.message);
-    }
+    // Pencarian X mewajibkan login, jadi lebih baik ditolak sekarang daripada gagal di antrean.
+    await requireXSession(userId);
 
     // Auto-create a collection if none provided
     let resolvedCollectionId = collectionId || null;
     if (!resolvedCollectionId) {
       const db = getDb();
-      const { v4: uuidv4 } = require('uuid');
       resolvedCollectionId = uuidv4();
       await db.execute(
         `INSERT INTO crawler_collections (user_id, collection_id, name, keywords, status)
@@ -85,21 +66,9 @@ router.post('/start', async (req, res) => {
       );
     }
 
-    const queueConfig = {
-      headless: true,
-      rateLimit: 3500,
-      maxRetries: 2,
-      maxScrolls: 4,
-      minScrollDelay: 2000,
-      maxScrollDelay: 4500,
-      ...config,
-      sinceDate: sinceDate || null,
-      untilDate: untilDate || null,
-      xCookies,
-      collectionId: resolvedCollectionId,
-    };
-
-    const result = await submitCrawlJob(userId, keyword, targetCount, queueConfig);
+    const result = await submitCrawlJob(userId, keyword, targetCount, {
+      sinceDate, untilDate, collectionId: resolvedCollectionId
+    });
     
     // Emit only to this user's socket room
     const io = req.app.locals.io;
@@ -109,8 +78,8 @@ router.post('/start', async (req, res) => {
         userId,
         keyword,
         targetCount,
-        sinceDate: queueConfig.sinceDate || null,
-        untilDate: queueConfig.untilDate || null,
+        sinceDate,
+        untilDate,
         status: 'queued'
       });
     }
@@ -123,44 +92,7 @@ router.post('/start', async (req, res) => {
     });
     
   } catch (error) {
-    console.error('Error starting crawl job:', error);
-
-    const errMsg = error.message || '';
-
-    // 1. Tangkap error guard pengguna (Job aktif, pending, atau cooldown)
-    if (
-      errMsg.includes('sedang berjalan') || 
-      errMsg.includes('menunggu') || 
-      errMsg.includes('cooldown') ||
-      errMsg.includes('sudah ada')
-    ) {
-      return res.status(409).json({
-        success: false,
-        error: errMsg,
-        message: errMsg,
-        code: 'JOB_ALREADY_RUNNING',
-        details: errMsg
-      });
-    }
-
-    // 2. Tangkap error antrean server penuh
-    if (errMsg.includes('Server sedang sibuk') || errMsg.includes('penuh')) {
-      return res.status(429).json({
-        success: false,
-        error: errMsg,
-        message: errMsg,
-        code: 'SERVER_BUSY',
-        details: errMsg
-      });
-    }
-
-    // 3. Fallback error server biasa
-    return res.status(500).json({ 
-      success: false,
-      error: 'Failed to start crawling job', 
-      message: 'Failed to start crawling job: ' + errMsg,
-      details: errMsg 
-    });
+    sendCrawlError(res, error, 'Gagal memulai crawling');
   }
 });
 
@@ -195,7 +127,6 @@ router.get('/status/:jobId', async (req, res) => {
         progress: Math.round(((job.collected_count || 0) / job.target_count) * 100),
         sinceDate: jobConfig.sinceDate || null,
         untilDate: jobConfig.untilDate || null,
-        loginEnabled: !!(jobConfig.xCookies && jobConfig.xCookies.length > 0),
         startedAt: job.started_at,
         completedAt: job.completed_at,
         createdAt: job.created_at
@@ -238,7 +169,6 @@ router.get('/jobs', async (req, res) => {
         statusMessage: job.status_message || null,
         sinceDate,
         untilDate,
-        loginEnabled: !!(cfg.xCookies && cfg.xCookies.length > 0),
         createdAt: job.created_at,
         updatedAt: job.updated_at || null,
         completedAt: isDone ? (job.completed_at || job.updated_at || null) : null
@@ -324,25 +254,19 @@ router.post('/cancel/:jobId', async (req, res) => {
     
     // Verify job ownership
     const [job] = await db.execute(`
-      SELECT id FROM crawler_jobs WHERE job_id = ? AND user_id = ?
+      SELECT status FROM crawler_jobs WHERE job_id = ? AND user_id = ?
     `, [jobId, userId]);
     
     if (job.length === 0) {
       return res.status(404).json({ error: 'Job not found', message: 'Job not found' });
     }
     
-    // Update job status in DB
-    await db.execute(`
-      UPDATE crawler_jobs
-      SET status = 'cancelled', updated_at = NOW()
-      WHERE job_id = ? AND user_id = ?
-    `, [jobId, userId]);
+    if (!['queued', 'processing'].includes(job[0].status)) {
+      return res.status(400).json({ error: 'Job ini sudah tidak berjalan', message: 'Job ini sudah tidak berjalan' });
+    }
 
-    // Signal the running processor to stop (non-blocking)
-    cancelCrawlJob(jobId);
-
-    const io = req.app.locals.io;
-    if (io) io.to(`user:${userId}`).emit('crawler:job_cancelled', { jobId, userId });
+    await cancelCrawlJob(jobId);
+    req.app.locals.io?.to(`user:${userId}`).emit('crawler:job_cancelled', { jobId, userId });
 
     res.json({
       success: true,
@@ -362,12 +286,12 @@ router.post('/cancel/:jobId', async (req, res) => {
 router.post('/stop-all', async (req, res) => {
   try {
     const userId = req.user.userId;
-    const { cancelled, staleCleared } = await stopAllJobs(userId);
+    const { cancelled } = await stopAllJobs(userId);
 
     const io = req.app.locals.io;
-    if (io) io.to(`user:${userId}`).emit('crawler:queue_stopped', { userId, cancelled, staleCleared });
+    if (io) io.to(`user:${userId}`).emit('crawler:queue_stopped', { userId, cancelled });
 
-    res.json({ success: true, cancelled, staleCleared });
+    res.json({ success: true, cancelled });
   } catch (error) {
     console.error('Error stopping all jobs:', error);
     res.status(500).json({ error: 'Failed to stop all jobs', details: error.message });
@@ -386,7 +310,7 @@ router.post('/resume/:jobId', async (req, res) => {
 
     // Verify job ownership
     const [jobs] = await db.execute(
-      'SELECT job_id, status, keyword, target_count, config FROM crawler_jobs WHERE job_id = ? AND user_id = ?',
+      'SELECT job_id, status, keyword, target_count, collected_count FROM crawler_jobs WHERE job_id = ? AND user_id = ?',
       [jobId, userId]
     );
     if (jobs.length === 0) return res.status(404).json({ error: 'Job not found', message: 'Job not found' });
@@ -400,67 +324,16 @@ router.post('/resume/:jobId', async (req, res) => {
       });
     }
 
-    const originalConfig = job.config
-      ? (typeof job.config === 'string' ? JSON.parse(job.config) : job.config)
-      : {};
-
-    let xCookies = null;
-    try {
-      const [creds] = await db.execute(
-        'SELECT x_cookies FROM user_api_credentials WHERE user_id = ? AND is_active = TRUE LIMIT 1',
-        [userId]
-      );
-      if (creds.length > 0 && creds[0].x_cookies) {
-        xCookies = JSON.parse(creds[0].x_cookies);
-      }
-    } catch {}
-
-    const newConfig = {
-      headless: true,
-      rateLimit: 3500,
-      maxRetries: 2,
-      maxScrolls: 4,
-      minScrollDelay: 2000,
-      maxScrollDelay: 4500,
-      ...originalConfig,
-      xCookies,
-    };
-
-    await db.execute(
-      "UPDATE crawler_jobs SET status = 'cancelled', updated_at = NOW() WHERE job_id = ? AND user_id = ?",
-      [jobId, userId]
-    );
-
-    const result = await submitCrawlJob(userId, job.keyword, job.target_count, newConfig);
-
-    const io = req.app.locals.io;
-    if (io) io.to(`user:${userId}`).emit('crawler:job_started', { jobId: result.jobId, userId, keyword: job.keyword, targetCount: job.target_count, sinceDate: originalConfig.sinceDate || null, untilDate: originalConfig.untilDate || null, status: 'queued' });
-
-    res.json({
-      success: true,
-      message: 'Job berhasil di-restart',
-      newJobId: result.jobId,
-      originalJobId: jobId
-    });
-  } catch (error) {
-    console.error('Error resuming job:', error);
-
-    const errMsg = error.message || '';
-    if (
-      errMsg.includes('sedang berjalan') || 
-      errMsg.includes('menunggu') || 
-      errMsg.includes('cooldown') ||
-      errMsg.includes('sudah ada')
-    ) {
-      return res.status(409).json({ 
-        success: false,
-        error: errMsg, 
-        message: errMsg,
-        code: 'JOB_ALREADY_RUNNING' 
-      });
+    if (job.collected_count >= job.target_count) {
+      return res.status(400).json({ error: 'Target job ini sudah tercapai', message: 'Target job ini sudah tercapai' });
     }
 
-    res.status(500).json({ error: 'Failed to resume job', message: errMsg, details: errMsg });
+    await requireXSession(userId);
+    await resumeCrawlJob(jobId);
+
+    res.json({ success: true, message: 'Job dilanjutkan', jobId, collectedCount: job.collected_count });
+  } catch (error) {
+    sendCrawlError(res, error, 'Gagal melanjutkan job');
   }
 });
 
@@ -501,19 +374,7 @@ router.get('/jobs/:jobId/export/excel', async (req, res) => {
            FROM crawler_tweets WHERE user_id = ? AND collection_id = ? ORDER BY imported_at ASC`,
           [userId, collectionPk]
         );
-        rows = tweets.map((t, i) => ({
-          No: i + 1,
-          tweet_id: t.tweet_id || '',
-          text: t.text || '',
-          username: t.username || '',
-          created_at: t.created_at_tweet ? new Date(t.created_at_tweet).toISOString() : '',
-          url: t.url || '',
-          likes: t.likes || 0,
-          retweets: t.retweets || 0,
-          replies: t.replies || 0,
-          sentiment_label: t.sentiment_label || '',
-          notes: t.notes || ''
-        }));
+        rows = tweets.map(crawlerTweetToRow);
       }
     }
 
@@ -532,7 +393,7 @@ router.get('/jobs/:jobId/export/excel', async (req, res) => {
           tweet_id: parsedRaw.id || parsedRaw.tweetId || '',
           text: item.clean_text || parsedRaw.text || '',
           username: item.username_extracted || parsedRaw.username || '',
-          created_at: item.timestamp_extracted ? new Date(item.timestamp_extracted).toISOString() : '',
+          created_at: toIso(item.timestamp_extracted),
           url: parsedRaw.url || '',
           likes: parsedRaw.likes || parsedRaw.likeCount || 0,
           retweets: parsedRaw.retweets || parsedRaw.retweetCount || 0,
@@ -547,17 +408,11 @@ router.get('/jobs/:jobId/export/excel', async (req, res) => {
       return res.status(404).json({ error: 'Tidak ada tweet untuk job ini', message: 'Tidak ada tweet untuk job ini' });
     }
 
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Tweets');
-
     const safeKeyword = job.keyword.replace(/[^a-z0-9_\-]/gi, '_');
-    const filename = `crawler_${safeKeyword}_${jobId.substring(0, 8)}.xlsx`;
-    const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
-
-    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.send(buf);
+    sendExcel(res, rows, {
+      sheetName: 'Tweets',
+      filename: `crawler_${safeKeyword}_${jobId.substring(0, 8)}.xlsx`
+    });
   } catch (error) {
     console.error('Error exporting job to Excel:', error);
     res.status(500).json({ error: 'Failed to export job data', details: error.message });

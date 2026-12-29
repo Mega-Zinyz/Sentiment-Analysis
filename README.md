@@ -115,6 +115,9 @@ ENCRYPTION_KEY=ganti-dengan-hex-64-karakter
 # CORS
 ALLOWED_ORIGINS=http://localhost
 
+# Demo — set false untuk mematikan tombol "Coba Demo"
+DEMO_ENABLED=true
+
 # Redis
 REDIS_HOST=redis
 REDIS_PORT=6379
@@ -163,6 +166,7 @@ sentimen_analisis/
 
 | Route | Halaman | Akses |
 |-------|---------|-------|
+| `/` | Halaman depan & tombol demo | Publik |
 | `/login` | Login | Publik |
 | `/register` | Registrasi | Publik |
 | `/analysis` | Analisis Sentimen | User |
@@ -182,6 +186,7 @@ sentimen_analisis/
 |--------|----------|-----------|
 | `POST` | `/api/auth/register` | Registrasi user |
 | `POST` | `/api/auth/login` | Login (return JWT) |
+| `POST` | `/api/auth/demo` | Buat akun demo sementara (6 jam) |
 | `POST` | `/api/raw-data/upload` | Upload data teks |
 | `POST` | `/api/raw-data/upload-csv` | Upload file CSV |
 | `POST` | `/api/raw-data/analyze/:sessionId` | Jalankan analisis sentimen |

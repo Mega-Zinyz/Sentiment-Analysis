@@ -463,39 +463,16 @@ const seedInsetIfNeeded = async (db) => {
 };
 
 // ---------------------------------------------------------------------------
-// seedDefaultData – creates admin user and default dataset if absent
+// seedDefaultData – creates admin user if absent
 // ---------------------------------------------------------------------------
 const seedDefaultData = async (db) => {
   const [rows] = await db.execute('SELECT id FROM users WHERE username = ?', ['admin']);
 
   if (rows.length === 0) {
     const hash = await bcrypt.hash('admin123', 10);
-    const [result] = await db.execute(
+    await db.execute(
       'INSERT INTO users (username, email, password_hash, role, is_active) VALUES (?, ?, ?, ?, ?)',
       ['admin', 'admin@sentimentanalysis.com', hash, 'admin', true]
-    );
-
-    const adminId = result.insertId;
-
-    const defaultDataset = JSON.stringify([
-      { Tweet: 'saya sangat suka produk ini, kualitasnya luar biasa', Sentiment: 'positive' },
-      { Tweet: 'pelayanan yang memuaskan, terima kasih', Sentiment: 'positive' },
-      { Tweet: 'pengalaman berbelanja yang menyenangkan', Sentiment: 'positive' },
-      { Tweet: 'rekomendasi terbaik untuk semua orang', Sentiment: 'positive' },
-      { Tweet: 'saya kecewa dengan layanan ini', Sentiment: 'negative' },
-      { Tweet: 'produk tidak sesuai ekspektasi, mengecewakan', Sentiment: 'negative' },
-      { Tweet: 'pelayanan buruk dan tidak profesional', Sentiment: 'negative' },
-      { Tweet: 'pengalaman yang tidak menyenangkan', Sentiment: 'negative' },
-      { Tweet: 'produk standar, tidak ada yang istimewa', Sentiment: 'neutral' },
-      { Tweet: 'layanan biasa saja, cukup memuaskan', Sentiment: 'neutral' },
-      { Tweet: 'tidak buruk tapi juga tidak bagus', Sentiment: 'neutral' },
-      { Tweet: 'sesuai dengan harga yang dibayar', Sentiment: 'neutral' },
-    ]);
-
-    await db.execute(
-      'INSERT INTO user_datasets (user_id, name, description, data, is_default) VALUES (?, ?, ?, ?, ?)',
-      [adminId, 'Default Indonesian Sentiment Dataset',
-       'Base dataset with Indonesian sentiment examples', defaultDataset, true]
     );
 
     console.log('✅ Default admin user created (password: admin123)');

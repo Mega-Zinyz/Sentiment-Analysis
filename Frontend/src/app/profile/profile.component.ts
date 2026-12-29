@@ -1,4 +1,5 @@
 import { Component, OnInit } from '@angular/core';
+import { StatusLabelPipe } from '../shared/status-label.pipe';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
@@ -53,7 +54,7 @@ interface ProfileData {
 @Component({
   selector: 'app-profile',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, StatusLabelPipe],
   templateUrl: './profile.component.html',
   styleUrls: ['./profile.component.css']
 })
@@ -78,12 +79,6 @@ export class ProfileComponent implements OnInit {
     currentPassword: '',
     newPassword: '',
     confirmPassword: ''
-  };
-  
-  // Crawler access settings form
-  credentialsForm = {
-    xUsername: '',
-    xPassword: ''
   };
   
   // Cookie import
@@ -186,59 +181,6 @@ export class ProfileComponent implements OnInit {
     }
   }
 
-  async updateApiCredentials() {
-    if (!this.validateCredentialsForm()) return;
-    
-    this.loading = true;
-    this.error = '';
-    this.success = '';
-    
-    try {
-      const headers = this.authService.getAuthHeaders();
-      await this.http.put(`${this.apiUrl}/profile/api-credentials`, this.credentialsForm, { headers }).toPromise();
-      
-      this.success = 'Crawler access settings updated successfully!';
-      setTimeout(() => this.success = '', 3000);
-      
-      // Reload credentials
-      await this.loadApiCredentials();
-    } catch (error: any) {
-      console.error('Error updating crawler access settings:', error);
-      this.error = error.error?.error || 'Failed to update crawler access settings';
-      setTimeout(() => this.error = '', 5000);
-    } finally {
-      this.loading = false;
-    }
-  }
-
-  async deleteApiCredentials() {
-    if (!confirm('Are you sure you want to delete your crawler access settings? This action cannot be undone.')) {
-      return;
-    }
-    
-    this.loading = true;
-    this.error = '';
-    this.success = '';
-    
-    try {
-      const headers = this.authService.getAuthHeaders();
-      await this.http.delete(`${this.apiUrl}/profile/api-credentials`, { headers }).toPromise();
-      
-      this.success = 'Crawler access settings deleted successfully!';
-      setTimeout(() => this.success = '', 3000);
-      
-      // Clear credentials form and reload
-      this.clearCredentialsForm();
-      await this.loadApiCredentials();
-    } catch (error: any) {
-      console.error('Error deleting crawler access settings:', error);
-      this.error = error.error?.error || 'Failed to delete crawler access settings';
-      setTimeout(() => this.error = '', 5000);
-    } finally {
-      this.loading = false;
-    }
-  }
-
   validateProfileForm(): boolean {
     if (!this.profileForm.username || !this.profileForm.email) {
       this.error = 'Username and email are required';
@@ -284,19 +226,6 @@ export class ProfileComponent implements OnInit {
     return true;
   }
 
-  validateCredentialsForm(): boolean {
-    if (!this.credentialsForm.xUsername || !this.credentialsForm.xPassword) {
-      this.error = 'Username dan password X.com harus diisi';
-      setTimeout(() => this.error = '', 5000);
-      return false;
-    }
-    return true;
-  }
-
-  clearCredentialsForm() {
-    this.credentialsForm = { xUsername: '', xPassword: '' };
-  }
-
   async loadCookieStatus() {
     try {
       const headers = this.authService.getAuthHeaders();
@@ -320,7 +249,7 @@ export class ProfileComponent implements OnInit {
     try {
       const headers = this.authService.getAuthHeaders();
       await this.http.post(`${this.apiUrl}/profile/cookies`, { cookies }, { headers }).toPromise();
-      this.success = `✅ ${cookies.length} cookies berhasil disimpan`;
+      this.success = `${cookies.length} cookies berhasil disimpan`;
       this.cookieJson = '';
       await this.loadCookieStatus();
       setTimeout(() => this.success = '', 5000);
@@ -348,7 +277,7 @@ export class ProfileComponent implements OnInit {
   }
 
   formatDate(dateString: string): string {
-    return new Date(dateString).toLocaleDateString('en-US', {
+    return new Date(dateString).toLocaleDateString('id-ID', {
       year: 'numeric',
       month: 'long',
       day: 'numeric',
@@ -358,17 +287,17 @@ export class ProfileComponent implements OnInit {
   }
 
   getCredentialStatus(): string {
-    if (!this.credentialsInfo?.configured) return 'Not Configured';
-    if (this.credentialsInfo.isExpired) return 'Expired';
-    if (!this.credentialsInfo.isActive) return 'Inactive';
-    return 'Active';
+    if (!this.credentialsInfo?.configured) return 'Belum diatur';
+    if (this.credentialsInfo.isExpired) return 'Kedaluwarsa';
+    if (!this.credentialsInfo.isActive) return 'Nonaktif';
+    return 'Aktif';
   }
 
   getCredentialStatusColor(): string {
-    if (!this.credentialsInfo?.configured) return '#6c757d';
-    if (this.credentialsInfo.isExpired) return '#dc3545';
-    if (!this.credentialsInfo.isActive) return '#ffc107';
-    return '#28a745';
+    if (!this.credentialsInfo?.configured) return '#586374';
+    if (this.credentialsInfo.isExpired) return '#b3372b';
+    if (!this.credentialsInfo.isActive) return '#94660c';
+    return '#237a4b';
   }
 
   // Session Management Methods
@@ -432,9 +361,5 @@ export class ProfileComponent implements OnInit {
     }
     this.sessionsLoading = false;
     setTimeout(() => this.success = '', 3000);
-  }
-
-  trackSession(index: number, session: UserSession): string {
-    return session.id;
   }
 }

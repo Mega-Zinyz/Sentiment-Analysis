@@ -1,4 +1,5 @@
 const { getDb } = require('../config/mysql-database');
+const { cleanupDemoAccounts } = require('./demoAccount');
 
 class SessionManager {
   /**
@@ -111,11 +112,13 @@ class SessionManager {
   static startCleanupJob(intervalMinutes = 60) {
     // Run cleanup immediately
     this.cleanupExpiredSessions();
+    cleanupDemoAccounts();
     
     // Schedule periodic cleanup
     const interval = intervalMinutes * 60 * 1000; // Convert to milliseconds
     setInterval(() => {
       this.cleanupExpiredSessions();
+      cleanupDemoAccounts();
     }, interval);
     
     console.log(`🔄 Session cleanup job started (every ${intervalMinutes} minutes)`);

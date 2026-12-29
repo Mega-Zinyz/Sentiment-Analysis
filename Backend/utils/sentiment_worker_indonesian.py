@@ -4,7 +4,6 @@
 Persistent sentiment analysis worker with Indonesian language support.
 
 This worker uses:
-- spaCy for advanced text processing
 - Sastrawi for Indonesian stemming
 - Indonesian stopwords
 - TF-IDF with bigrams for better context
@@ -19,26 +18,13 @@ import sys
 import json
 import re
 import warnings
-import numpy as np
+from functools import lru_cache
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.naive_bayes import MultinomialNB
 from sklearn.pipeline import Pipeline
 
 # Suppress warnings
 warnings.filterwarnings('ignore')
-
-# Try to import spaCy
-try:
-    import spacy
-    try:
-        nlp = spacy.load("en_core_web_sm")
-        spacy_available = True
-    except OSError:
-        spacy_available = False
-        nlp = None
-except ImportError:
-    spacy_available = False
-    nlp = None
 
 # Try to import Sastrawi for Indonesian stemming
 try:
@@ -67,14 +53,12 @@ INDONESIAN_STOPWORDS = set([
 class IndonesianSentimentWorker:
     def __init__(self):
         self.pipeline = None
-        self.is_trained = False
-        self.use_spacy = spacy_available
+        self.trained_on = None
         self.use_sastrawi = sastrawi_available
         self.ready_sent = False
         
         # Log capabilities to stderr (not stdout to avoid interfering with protocol)
         print(json.dumps({
-            "spacy_available": spacy_available,
             "sastrawi_available": sastrawi_available
         }), file=sys.stderr, flush=True)
         
@@ -101,38 +85,8 @@ class IndonesianSentimentWorker:
         
         return text
     
-    def spacy_process(self, text):
-        """Process text using spaCy"""
-        if not self.use_spacy or not text:
-            return text
-        
-        try:
-            doc = nlp(text)
-            tokens = []
-            
-            for token in doc:
-                # Skip punctuation, spaces, numbers
-                if token.is_punct or token.is_space or token.like_num:
-                    continue
-                
-                # Skip stopwords
-                if token.is_stop or token.lemma_.lower() in INDONESIAN_STOPWORDS:
-                    continue
-                
-                # Use lemma (root form)
-                lemma = token.lemma_.lower() if token.lemma_ != "-PRON-" else token.text.lower()
-                
-                # Only include meaningful tokens
-                if len(lemma) > 2:
-                    tokens.append(lemma)
-            
-            return ' '.join(tokens)
-        except Exception as e:
-            print(json.dumps({"type": "warning", "message": f"spaCy error: {e}"}), file=sys.stderr, flush=True)
-            return text
-    
     def remove_stopwords(self, text):
-        """Remove Indonesian stopwords (fallback if spaCy not available)"""
+        """Remove Indonesian stopwords"""
         words = text.split()
         filtered = [w for w in words if w.lower() not in INDONESIAN_STOPWORDS and len(w) > 2]
         return ' '.join(filtered)
@@ -147,6 +101,8 @@ class IndonesianSentimentWorker:
                 return text
         return text
     
+    # Teks latih sering diprediksi ulang (mode InSet), jadi stemming cukup sekali per teks.
+    @lru_cache(maxsize=50000)
     def preprocess_text(self, text):
         """Complete preprocessing pipeline (balanced speed & accuracy)"""
         # Step 1: Basic cleaning
@@ -154,7 +110,7 @@ class IndonesianSentimentWorker:
         if not text:
             return ""
         
-        # Step 2: Fast stopword removal (skip spaCy for speed, use basic removal)
+        # Step 2: Fast stopword removal 
         text = self.remove_stopwords(text)
         
         # Step 3: Indonesian stemming (KEEP - important for accuracy!)
@@ -168,6 +124,7 @@ class IndonesianSentimentWorker:
     
     def train_model(self, training_data):
         """Train the sentiment model"""
+        self.trained_on = None
         try:
             if not training_data or len(training_data) < 3:
                 raise ValueError(f"Insufficient training data: {len(training_data) if training_data else 0} samples")
@@ -202,7 +159,7 @@ class IndonesianSentimentWorker:
             
             # Train
             self.pipeline.fit(texts, labels)
-            self.is_trained = True
+            self.trained_on = training_data
             
             return True
             
@@ -212,7 +169,7 @@ class IndonesianSentimentWorker:
     
     def predict(self, texts):
         """Predict sentiment for texts"""
-        if not self.is_trained:
+        if self.trained_on is None:
             raise RuntimeError("Model not trained")
         
         # Preprocess all texts
@@ -248,8 +205,9 @@ class IndonesianSentimentWorker:
                 if not texts:
                     return {"type": "error", "message": "No texts provided"}
                 
-                # Train if not already trained or if training data changed
-                if not self.is_trained:
+                # Worker dipakai bergantian oleh banyak analisis: latih ulang
+                # setiap kali data latihnya berbeda dari model yang tersimpan.
+                if training_data != self.trained_on:
                     self.train_model(training_data)
                 
                 # Predict

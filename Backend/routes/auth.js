@@ -4,6 +4,7 @@ const { v4: uuidv4 } = require('uuid');
 const { getDb } = require('../config/mysql-database');
 const AuditLogger = require('../utils/auditLogger');
 const { withRetry } = require('../utils/requestGuard');
+const { DEMO_TTL_HOURS, isDemoEnabled, isDemoEmail, createDemoAccount } = require('../utils/demoAccount');
 
 const JWT_SECRET = process.env.JWT_SECRET || 'your-super-secret-jwt-key-change-in-production';
 const JWT_EXPIRES_IN = '7d';
@@ -16,6 +17,11 @@ const registerHandler = async (req, res) => {
     return res.status(400).json({ error: 'Username, email, and password are required' });
   }
   
+  // Domain ini dipakai akun demo yang dihapus otomatis
+  if (isDemoEmail(email)) {
+    return res.status(400).json({ error: 'Alamat email tidak valid' });
+  }
+
   if (password.length < 6) {
     return res.status(400).json({ error: 'Password must be at least 6 characters long' });
   }
@@ -184,6 +190,33 @@ const loginHandler = async (req, res) => {
   }
 };
 
+// Masuk sebagai akun demo sekali pakai (dipanggil dari halaman depan)
+const demoLoginHandler = async (req, res) => {
+  if (!isDemoEnabled()) {
+    return res.status(404).json({ error: 'Mode demo tidak aktif' });
+  }
+
+  try {
+    const user = await createDemoAccount();
+    const token = jwt.sign(
+      { userId: user.id, username: user.username, role: user.role },
+      JWT_SECRET,
+      { expiresIn: `${DEMO_TTL_HOURS}h` }
+    );
+    await getDb().execute(
+      'INSERT INTO user_sessions (id, user_id, token, expires_at, created_at) VALUES (?, ?, ?, ?, NOW())',
+      [uuidv4(), user.id, token, new Date(Date.now() + DEMO_TTL_HOURS * 60 * 60 * 1000)]
+    );
+    await AuditLogger.logAuthEvent(user.id, 'AUTH_DEMO_LOGIN', req.ip, req.get('User-Agent'));
+    res.status(201).json({ success: true, message: 'Demo dimulai', token, user });
+  } catch (error) {
+    console.error('Demo login error:', error);
+    res.status(error.status || 500).json({
+      error: error.status ? error.message : 'Demo tidak bisa dimulai. Coba lagi nanti.'
+    });
+  }
+};
+
 // Logout user
 const logoutHandler = async (req, res) => {
   try {
@@ -234,6 +267,7 @@ const profileHandler = async (req, res) => {
 module.exports = {
   registerHandler,
   loginHandler,
+  demoLoginHandler,
   logoutHandler,
   profileHandler
 };

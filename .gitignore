@@ -28,3 +28,7 @@ token.json
 _book/
 node_modules/
 .grunt/
+
+# Python
+__pycache__/
+*.pyc

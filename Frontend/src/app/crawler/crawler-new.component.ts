@@ -1,4 +1,5 @@
 import { Component, OnInit, OnDestroy } from '@angular/core';
+import { StatusLabelPipe } from '../shared/status-label.pipe';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink, Router } from '@angular/router';
@@ -48,7 +49,7 @@ interface LiveLog {
 @Component({
   selector: 'app-crawler-new',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, StatusLabelPipe],
   templateUrl: './crawler-new.component.html',
   styleUrls: ['./crawler-new.component.css']
 })
@@ -224,7 +225,7 @@ export class CrawlerNewComponent implements OnInit, OnDestroy {
       if (this.liveJob && this.liveJob.jobId === data.jobId) {
         this.liveJob = { ...this.liveJob, status: 'completed', progress: 100, collectedCount: data.collectedCount };
       }
-      this.addLog(`Selesai! ${data.collectedCount} tweets berhasil dikumpulkan.`, 'success', data.jobId);
+      this.addLog(data.message || `Selesai! ${data.collectedCount} tweet terkumpul.`, 'success', data.jobId);
       this.loadCollections();
       if (this.selectedCollection) {
         this.loadCollectionTweets(this.selectedCollection.collectionId, 1);
@@ -234,17 +235,20 @@ export class CrawlerNewComponent implements OnInit, OnDestroy {
 
     this.socket.on('crawler:job_failed', (data: any) => {
       if (this.liveJob && this.liveJob.jobId === data.jobId) {
-        this.liveJob = { ...this.liveJob, status: 'failed' };
+        this.liveJob = { ...this.liveJob, status: data.collectedCount ? 'suspended' : 'failed' };
       }
-      this.addLog(`Job gagal: ${data.error || 'Unknown error'}`, 'error', data.jobId);
+      this.addLog(`Job terhenti: ${data.error || 'penyebab tidak diketahui'}`, 'error', data.jobId);
       this.loadCollections();
+      this.loadCollectionJobs();
     });
 
     this.socket.on('crawler:job_cancelled', (data: any) => {
       if (this.liveJob && this.liveJob.jobId === data.jobId) {
         this.liveJob = { ...this.liveJob, status: 'cancelled' };
       }
-      this.addLog(`Job dibatalkan (${data.collectedCount} tweet tersimpan)`, 'error', data.jobId);
+      if (data.collectedCount !== undefined) {
+        this.addLog(`Job dibatalkan (${data.collectedCount} tweet tersimpan)`, 'error', data.jobId);
+      }
       this.loadCollectionJobs();
     });
   }
@@ -552,7 +556,9 @@ export class CrawlerNewComponent implements OnInit, OnDestroy {
     if (this.crawlKeywords.length === 0) return '';
     // Join with OR — no auto-quoting so multi-word terms match broadly (all words must appear,
     // not necessarily adjacent). Users can add manual quotes for exact phrase matching.
+    // Kurung perlu supaya filter dan tanggal berlaku untuk semua kata kunci, bukan hanya yang terakhir.
     let q = this.crawlKeywords.join(' OR ');
+    if (this.crawlKeywords.length > 1) q = `(${q})`;
     if (this.filterRetweets) q += ' -filter:retweets';
     if (this.langId) q += ' lang:id';
     return q;
@@ -713,7 +719,7 @@ export class CrawlerNewComponent implements OnInit, OnDestroy {
     const activeCount = this.jobs.filter(j => j.status === 'queued' || j.status === 'processing').length;
     if (!await this.showConfirm(
       'Hentikan Semua Job',
-      `Ini akan membatalkan ${activeCount} job (queued & processing) dan membersihkan zombie worker. Lanjutkan?`
+      `Ini akan membatalkan ${activeCount} job yang antre atau sedang berjalan. Tweet yang sudah tersimpan tidak dihapus. Lanjutkan?`
     )) return;
 
     try {
@@ -722,7 +728,7 @@ export class CrawlerNewComponent implements OnInit, OnDestroy {
       );
       if (response?.success) {
         this.liveJob = null;
-        this.addLog(`Semua job dihentikan paksa (${response.cancelled} dibatalkan, ${response.staleCleared} zombie dibersihkan)`, 'error', 'system');
+        this.addLog(`Semua job dihentikan (${response.cancelled} dibatalkan)`, 'error', 'system');
         this.setSuccess(`Queue dibersihkan — ${response.cancelled} job dibatalkan`);
         this.loadCollectionJobs();
       }
@@ -732,7 +738,7 @@ export class CrawlerNewComponent implements OnInit, OnDestroy {
   }
 
   async resumeJob(jobId: string) {
-    if (!await this.showConfirm('Mulai Ulang Job', 'Job lama akan dibatalkan dan job baru akan masuk antrian. Lanjutkan?')) return;
+    if (!await this.showConfirm('Lanjutkan Job', 'Job akan diteruskan dari tweet terakhir yang tersimpan. Lanjutkan?')) return;
     try {
       const response = await lastValueFrom(
         this.http.post<any>(`${environment.apiUrl}/crawler/resume/${jobId}`, {})
@@ -740,22 +746,22 @@ export class CrawlerNewComponent implements OnInit, OnDestroy {
       if (response?.success) {
         const originalJob = this.jobs.find(j => j.jobId === jobId);
         this.liveJob = {
-          jobId: response.newJobId,
+          jobId: response.jobId,
           keyword: originalJob?.keyword || '',
           status: 'queued',
           targetCount: originalJob?.targetCount || 100,
-          collectedCount: 0,
-          progress: 0,
+          collectedCount: response.collectedCount || 0,
+          progress: originalJob?.progress || 0,
           createdAt: new Date().toISOString(),
           sinceDate: originalJob?.sinceDate,
           untilDate: originalJob?.untilDate,
         };
-        this.addLog(`Job di-restart: "${this.liveJob.keyword}"`, 'info');
-        this.setSuccess('Job berhasil di-restart! Antri untuk diproses.');
+        this.addLog(`Job dilanjutkan: "${this.liveJob.keyword}"`, 'info');
+        this.setSuccess('Job dilanjutkan dan menunggu giliran.');
         this.loadCollectionJobs();
       }
     } catch (error: any) {
-      this.setError(error?.error?.error || 'Gagal me-restart job');
+      this.setError(error?.error?.error || 'Gagal melanjutkan job');
     }
   }
 
@@ -920,22 +926,6 @@ export class CrawlerNewComponent implements OnInit, OnDestroy {
   private setError(msg: string) {
     this.errorMessage = msg;
     setTimeout(() => (this.errorMessage = ''), 6000);
-  }
-
-  getStatusColor(status: string): string {
-    const colors: Record<string, string> = {
-      completed: '#28a745', processing: '#2563eb', queued: '#d97706',
-      failed: '#dc2626', suspended: '#ea580c', error: '#dc2626', cancelled: '#6b7280'
-    };
-    return colors[status] || '#6b7280';
-  }
-
-  getStatusIcon(status: string): string {
-    const icons: Record<string, string> = {
-      completed: '✅', processing: '⏳', queued: '⏲️',
-      failed: '❌', suspended: '⏸️', error: '⚠️', cancelled: '⛔'
-    };
-    return icons[status] || '❓';
   }
 
   formatDate(dateStr: string): string {

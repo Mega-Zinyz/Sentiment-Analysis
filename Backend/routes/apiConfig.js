@@ -328,17 +328,11 @@ const deleteCredentialsHandler = async (req, res) => {
   }
 };
 
-// Legacy function name for backwards compatibility
-const getUserCredentialsForRequest = async (userId) => {
-  return await getDecryptedCredentialsForUser(userId);
-};
-
 module.exports = {
   checkCredentialsHandler,
   configureCredentialsHandler,
   getCredentialsStatusHandler,
   getDecryptedCredentialsForUser,
   validateCredentialsHandler,
-  deleteCredentialsHandler,
-  getUserCredentialsForRequest // For backwards compatibility
+  deleteCredentialsHandler
 };

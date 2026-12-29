@@ -1,21 +1,21 @@
 <div class="app-component" data-component="profile">
 <div class="profile-container">
   <div class="profile-header">
-    <h1>👤 Profil Pengguna</h1>
+    <h1>Profil Pengguna</h1>
     <p>Kelola pengaturan akun dan integrasi crawler</p>
   </div>
 
   <!-- Alert Messages -->
   @if (error) {
     <div class="alert alert-danger">
-      <i class="icon">⚠️</i>
+      <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
       {{ error }}
     </div>
   }
 
   @if (success) {
     <div class="alert alert-success">
-      <i class="icon">✅</i>
+      <i class="fa-solid fa-circle-check" aria-hidden="true"></i>
       {{ success }}
     </div>
   }
@@ -24,21 +24,18 @@
   @if (profileData) {
     <div class="profile-stats">
       <div class="stat-card">
-        <div class="stat-icon">📊</div>
         <div class="stat-content">
           <div class="stat-number">{{ profileData.statistics.totalAnalyses }}</div>
           <div class="stat-label">Total Analisis</div>
         </div>
       </div>
       <div class="stat-card">
-        <div class="stat-icon">📚</div>
         <div class="stat-content">
           <div class="stat-number">{{ profileData.statistics.totalWordLibraries || 0 }}</div>
           <div class="stat-label">Data Latih</div>
         </div>
       </div>
       <div class="stat-card">
-        <div class="stat-icon">🔑</div>
         <div class="stat-content">
           <div class="stat-status" [style.color]="getCredentialStatusColor()">
             {{ getCredentialStatus() }}
@@ -55,25 +52,25 @@
       class="tab-button"
       [class.active]="activeTab === 'profile'"
       (click)="setActiveTab('profile')">
-      👤 Info Profil
+      Info Profil
     </button>
     <button
       class="tab-button"
       [class.active]="activeTab === 'password'"
       (click)="setActiveTab('password')">
-      🔒 Ubah Kata Sandi
+      Ubah Kata Sandi
     </button>
     <button
       class="tab-button"
       [class.active]="activeTab === 'crawler-access'"
       (click)="setActiveTab('crawler-access')">
-      🧩 Akses Crawler
+      Akses Crawler
     </button>
     <button
       class="tab-button"
       [class.active]="activeTab === 'sessions'"
       (click)="setActiveTab('sessions')">
-      🖥️ Sesi Aktif
+      Sesi Aktif
     </button>
   </div>
 
@@ -118,9 +115,9 @@
             class="btn btn-primary"
             [disabled]="loading || !profileFormRef.valid">
             @if (loading) {
-              <span>⏳ Memperbarui...</span>
+              <span>Memperbarui...</span>
             } @else {
-              <span>💾 Perbarui Profil</span>
+              <span>Perbarui Profil</span>
             }
           </button>
         </form>
@@ -174,9 +171,9 @@
             class="btn btn-primary"
             [disabled]="loading || !passwordFormRef.valid">
             @if (loading) {
-              <span>⏳ Mengubah...</span>
+              <span>Mengubah...</span>
             } @else {
-              <span>🔒 Ubah Kata Sandi</span>
+              <span>Ubah Kata Sandi</span>
             }
           </button>
         </form>
@@ -188,44 +185,44 @@
   @if (activeTab === 'crawler-access') {
     <div class="tab-content">
       <div class="form-card">
-        <h3>🍪 Akses Crawler — Session X.com</h3>
+        <h3>Akses Crawler — Session X.com</h3>
         <p>Crawler menggunakan session cookies X.com untuk login otomatis dan mengumpulkan tweet.</p>
 
         <!-- Status Card -->
         <div class="cookie-status-card" [class.status-active]="cookieStatus?.hasCookies" [class.status-empty]="!cookieStatus?.hasCookies">
           @if (cookieStatus?.hasCookies) {
             <div class="status-header">
-              <span class="status-icon">✅</span>
+              <span class="status-icon"><i class="fa-solid fa-circle-check" aria-hidden="true"></i></span>
               <strong>Session Aktif</strong>
             </div>
             <div class="status-details">
               <div class="status-row"><span class="status-label">Jumlah cookies:</span><span class="status-value">{{ cookieStatus!.count }} cookies</span></div>
               <div class="status-row"><span class="status-label">Terakhir diperbarui:</span><span class="status-value">{{ formatDate(cookieStatus!.updatedAt || '') }}</span></div>
-              <div class="status-row"><span class="status-label">Status crawling:</span><span class="status-value" style="color:#16a34a">🟢 Siap digunakan</span></div>
+              <div class="status-row"><span class="status-label">Status crawling:</span><span class="status-value" style="color:#237a4b">Siap digunakan</span></div>
             </div>
             <button type="button" class="btn btn-danger" (click)="clearCookies()" [disabled]="loading" style="margin-top:12px">
-              🗑️ Hapus Session
+              Hapus Session
             </button>
           } @else {
             <div class="status-header">
-              <span class="status-icon">⚠️</span>
+              <span class="status-icon"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i></span>
               <strong>Belum Ada Session</strong>
             </div>
-            <p style="margin:6px 0 0; color:#92400e; font-size:0.9rem">
+            <p style="margin:6px 0 0; color:#6d4a06; font-size:0.9rem">
               Crawler akan berjalan tanpa login — hasil terbatas pada tweet publik saja. Import session cookies untuk hasil lebih banyak.
             </p>
           }
         </div>
 
         <!-- Divider -->
-        <div style="border-top:1px solid #e5e7eb; margin:20px 0"></div>
+        <div style="border-top:1px solid #eceff3; margin:20px 0"></div>
 
         <!-- Import Cookies Form -->
         <h4 style="margin:0 0 8px">Import Session Cookies</h4>
 
         <details open style="margin-bottom:14px">
-          <summary style="cursor:pointer; font-weight:500; color:#2563eb; font-size:0.9rem">📋 Cara mendapatkan cookies →</summary>
-          <ol style="margin:8px 0 0 16px; font-size:0.85rem; line-height:1.9; color:#374151">
+          <summary style="cursor:pointer; font-weight:500; color:#1f5182; font-size:0.9rem">Cara mendapatkan cookies →</summary>
+          <ol style="margin:8px 0 0 16px; font-size:0.85rem; line-height:1.9; color:#364152">
             <li>Install extension <strong>Cookie Editor</strong> di Chrome/Edge (gratis di Chrome Web Store)</li>
             <li>Buka <strong>x.com</strong> di browser dan pastikan sudah login</li>
             <li>Klik icon Cookie Editor di toolbar → klik tombol <strong>Export</strong></li>
@@ -248,7 +245,7 @@
 
         <div class="form-actions">
           <button type="button" class="btn btn-primary" (click)="saveCookies()" [disabled]="!cookieJson.trim() || loading">
-            @if (loading) { <span>⏳ Menyimpan...</span> } @else { <span>🍪 Simpan Session</span> }
+            @if (loading) { <span>Menyimpan...</span> } @else { <span>Simpan Session</span> }
           </button>
         </div>
 
@@ -260,7 +257,7 @@
   @if (activeTab === 'sessions') {
     <div class="tab-content">
       <div class="form-card">
-        <h3>🖥️ Sesi Aktif</h3>
+        <h3>Sesi Aktif</h3>
         <p>Kelola sesi login aktif Anda untuk keamanan akun</p>
 
         @if (sessionsLoading) {
@@ -270,7 +267,7 @@
           </div>
         } @else if (userSessions.length === 0) {
           <div class="empty-state">
-            <div class="empty-icon">🔐</div>
+            <div class="empty-icon"><i class="fa-solid fa-lock" aria-hidden="true"></i></div>
             <h4>Tidak Ada Sesi Aktif</h4>
             <p>Anda tidak memiliki sesi aktif saat ini</p>
           </div>
@@ -284,7 +281,7 @@
                   class="btn btn-outline btn-sm"
                   (click)="refreshSessions()"
                   [disabled]="sessionsLoading">
-                  🔄 Refresh
+                  Refresh
                 </button>
               </div>
               <button
@@ -292,7 +289,7 @@
                 class="btn btn-warning btn-sm"
                 (click)="revokeOtherSessions()"
                 [disabled]="sessionsLoading || userSessions.length <= 1">
-                🚪 Akhiri Sesi Lain
+                Akhiri Sesi Lain
               </button>
             </div>
 
@@ -301,7 +298,7 @@
                 <div class="session-info">
                   <div class="session-status">
                     <span class="status-indicator" [class]="'status-' + session.status"></span>
-                    <span class="status-text">{{ session.status }}</span>
+                    <span class="status-text">{{ session.status | statusLabel }}</span>
                   </div>
                   <div class="session-details">
                     <div class="session-created">
@@ -318,7 +315,7 @@
                     class="btn btn-danger btn-sm"
                     (click)="revokeSession(session.id)"
                     [disabled]="sessionsLoading">
-                    🗑️ Cabut
+                    Cabut
                   </button>
                 </div>
               </div>

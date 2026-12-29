@@ -1,364 +1,309 @@
 const Queue = require('bull');
-const redis = require('redis');
-const PlaywrightCrawler = require('../crawlers/playwright-crawler');
-const { getDb } = require('../config/mysql-database');
 const { v4: uuidv4 } = require('uuid');
 const winston = require('winston');
-const { createGlobalCooldown, createQueueAdmissionGuard, createUserSubmissionGuard, createKeyedMutex } = require('./requestGuard');
+const PlaywrightCrawler = require('../crawlers/playwright-crawler');
+const { getDb } = require('../config/mysql-database');
 
-// Configure logger
+const { CrawlError, hasValidSession } = PlaywrightCrawler;
+
 const logger = winston.createLogger({
   level: 'info',
   format: winston.format.json(),
   transports: [new winston.transports.Console()]
 });
 
-// Redis connection
-const redisClient = redis.createClient({
-  host: process.env.REDIS_HOST || 'localhost',
-  port: process.env.REDIS_PORT || 6379,
-  retryStrategy: (times) => Math.min(times * 50, 2000)
-});
+const MAX_TARGET = 500;
+const MAX_ATTEMPTS = 3;
+const RETRY_DELAY_MS = 60000;
+const MAX_JOBS_PER_USER = Number(process.env.MAX_CRAWL_JOBS_PER_USER || 24);
+const MAX_JOBS_TOTAL = Number(process.env.MAX_CRAWL_JOBS_TOTAL || 60);
+const COOLDOWN_MS = Number(process.env.CRAWL_GLOBAL_COOLDOWN_MS || 30000); // jeda antar-job
+const INSERT_CHUNK_SIZE = 200;
 
-redisClient.on('error', (err) => logger.error('Redis client error:', err));
-redisClient.on('connect', () => logger.info('✅ Connected to Redis'));
-
-// Global io reference
 let io = null;
+let queue = null;
+let activeJobId = null;
+let lastFinishedAt = 0;
 
-// Singleton queue — reused across all submitCrawlJob calls
-let _queue = null;
-
-// Active crawler instance tracker
-let _activeCrawler = null;
-
-function _setActiveCrawler(c) { _activeCrawler = c; }
-
-// Prevent the same user from submitting overlapping crawl jobs.
-const userSubmissionGuard = createUserSubmissionGuard();
-const queueAdmissionGuard = createQueueAdmissionGuard({
-  maxActiveJobs: Number(process.env.MAX_CRAWL_ACTIVE_JOBS || 1),
-  maxQueuedJobs: Number(process.env.MAX_CRAWL_QUEUED_JOBS || 2)
-});
-const globalCooldown = createGlobalCooldown({
-  cooldownMs: Number(process.env.CRAWL_GLOBAL_COOLDOWN_MS || 45000)
-});
-const collectionWriteMutex = createKeyedMutex();
-
-// In-memory cancellation registry. cancelCrawlJob() adds a jobId here;
-// the processor injects a cancelCheck into the crawler that reads from this set.
+// Job yang diminta berhenti; dibaca crawler di sela-sela scroll.
 const cancelledJobs = new Set();
 
-/**
- * Signal a running or queued job to stop.
- * For queued (not-yet-started) jobs, also removes the Bull job from the queue.
- */
-async function cancelCrawlJob(jobId) {
-  cancelledJobs.add(jobId);
-  const queue = createJobQueue();
-  try {
-    const bullJob = await queue.getJob(jobId);
-    if (bullJob) {
-      const state = await bullJob.getState();
-      if (['waiting', 'delayed', 'paused'].includes(state)) {
-        await bullJob.remove();
-        logger.info(`🛑 Removed queued Bull job from queue: ${jobId}`);
-      }
-    }
-  } catch (e) {
-    logger.warn(`Could not remove Bull job ${jobId} from queue: ${e.message}`);
-  }
-}
-
-/**
- * Force-stop ALL active and queued jobs for a user.
- */
-async function stopAllJobs(userId, staleMinutes = 30) {
-  const db = getDb();
-  const queue = createJobQueue();
-
-  // 1. Find all active/queued jobs for this user in DB
-  const [rows] = await db.execute(
-    `SELECT job_id FROM crawler_jobs WHERE user_id = ? AND status IN ('queued','processing')`,
-    [userId]
-  );
-
-  let cancelled = 0;
-  for (const { job_id } of rows) {
-    cancelledJobs.add(job_id);
-    try {
-      const bullJob = await queue.getJob(job_id);
-      if (bullJob) {
-        const state = await bullJob.getState();
-        if (['waiting', 'delayed', 'paused', 'active'].includes(state)) {
-          await bullJob.remove().catch(() => {});
-        }
-      }
-    } catch (e) {
-      logger.warn(`stopAllJobs: could not remove Bull job ${job_id}: ${e.message}`);
-    }
-    cancelled++;
-  }
-
-  // 2. Force-close the active Playwright browser if it belongs to this user
-  if (_activeCrawler) {
-    await _activeCrawler.close().catch(e => logger.warn(`stopAllJobs: error closing crawler: ${e.message}`));
-    _setActiveCrawler(null);
-  }
-
-  // 3. Bulk-update DB: queued → cancelled, processing → failed (zombie)
-  await db.execute(
-    `UPDATE crawler_jobs SET status = 'cancelled', updated_at = NOW()
-     WHERE user_id = ? AND status = 'queued'`,
-    [userId]
-  );
-  await db.execute(
-    `UPDATE crawler_jobs SET status = 'failed', updated_at = NOW()
-     WHERE user_id = ? AND status = 'processing'`,
-    [userId]
-  );
-
-  // 4. Also clean up any globally stuck 'processing' jobs older than staleMinutes
-  const [stale] = await db.execute(
-    `UPDATE crawler_jobs
-     SET status = 'failed', updated_at = NOW()
-     WHERE status = 'processing'
-       AND updated_at < DATE_SUB(NOW(), INTERVAL ? MINUTE)`,
-    [staleMinutes]
-  );
-
-  logger.info(`🛑 stopAllJobs: cancelled ${cancelled} jobs for user ${userId}; cleared ${stale.affectedRows} stale jobs`);
-  return { cancelled, staleCleared: stale.affectedRows };
-}
-
-/**
- * Set socket.io instance for real-time updates
- */
 function setIO(socketIO) {
   io = socketIO;
 }
 
-/**
- * Create and configure job queue (singleton)
- */
+/** Kirim event hanya ke pemilik job. */
+const emit = (userId, event, data) => io?.to(`user:${userId}`).emit(`crawler:${event}`, { userId, ...data });
+
 function createJobQueue() {
-  if (_queue) return _queue;
-  _queue = new Queue('tweet-crawler', {
+  queue ??= new Queue('tweet-crawler', {
     redis: {
       host: process.env.REDIS_HOST || 'localhost',
       port: process.env.REDIS_PORT || 6379
     }
   });
-  return _queue;
+  return queue;
 }
 
-/**
- * Initialize job queue processor
- */
-const INTER_JOB_COOLDOWN_MS = 35000; // 35s base + 0-15s jitter
+// ── Data job ────────────────────────────────────────────────────────────────
 
-function initializeQueueProcessor(queue) {
-  queue.process(1, async (job) => {
-    const { userId, keyword, targetCount, config } = job.data;
-    const jobId = job.id.toString();
-
-    logger.info(`🚀 Processing job ${jobId} for user ${userId}`);
-
-    // Emit job started event — only to this user's socket room
-    if (io) {
-      io.to(`user:${userId}`).emit('crawler:job_started', {
-        jobId,
-        userId,
-        keyword,
-        targetCount
-      });
-    }
-
-    // If job was cancelled before the processor even started
-    if (cancelledJobs.has(jobId)) {
-      cancelledJobs.delete(jobId);
-      await updateJobStatus(jobId, userId, 'cancelled', 0, 'Dibatalkan oleh pengguna');
-      return { success: false, cancelled: true, jobId };
-    }
-
-    let crawler = null;
-    let result = null;
-    try {
-      if (!userSubmissionGuard.tryActivate(userId)) {
-        logger.warn(`⚠️  User ${userId} already has a queued or active crawl job; skipping duplicate job ${jobId}`);
-        await updateJobStatus(jobId, userId, 'failed', 0, 'Job serupa sedang berjalan atau menunggu untuk pengguna ini');
-        return { success: false, skipped: true, jobId };
-      }
-
-      await globalCooldown();
-      queueAdmissionGuard.start();
-
-      // Update job status in database
-      await updateJobStatus(jobId, userId, 'processing');
-
-      // Initialize crawler
-      crawler = new PlaywrightCrawler(config || {});
-      _setActiveCrawler(crawler);
-
-      crawler.config.cancelCheck = () => cancelledJobs.has(jobId);
-
-      // Crawl tweets with progress callback
-      const tweets = await crawler.crawlTweets(
-        keyword,
-        targetCount,
-        async (progress) => {
-          await updateJobProgress(jobId, userId, progress.collected, progress.total);
-          job.progress(progress.progress);
-        }
-      );
-
-      // Check if job was cancelled mid-crawl
-      if (cancelledJobs.has(jobId)) {
-        cancelledJobs.delete(jobId);
-        const collectionId = config && config.collectionId ? config.collectionId : null;
-        if (tweets.length > 0) {
-          await saveTweetsToDB(jobId, userId, keyword, tweets, collectionId);
-        }
-        await updateJobStatus(jobId, userId, 'cancelled', tweets.length, 'Dibatalkan oleh pengguna');
-        if (io) io.to(`user:${userId}`).emit('crawler:job_cancelled', { jobId, userId, collectedCount: tweets.length });
-        logger.info(`🛑 Job ${jobId} cancelled mid-crawl. Saved ${tweets.length} tweets.`);
-        result = { success: false, cancelled: true, collected: tweets.length, jobId };
-        return result;
-      }
-
-      // Save tweets to database
-      const collectionId = config && config.collectionId ? config.collectionId : null;
-      await saveTweetsToDB(jobId, userId, keyword, tweets, collectionId);
-
-      if (tweets.length === 0) {
-        const reason = 'Tidak ada tweet terkumpul — kemungkinan X.com menampilkan login wall atau rate limit. Coba lagi setelah beberapa menit, atau periksa cookies di halaman Profil.';
-        await updateJobStatus(jobId, userId, 'failed', 0, reason);
-        if (io) {
-          io.to(`user:${userId}`).emit('crawler:job_failed', { jobId, userId, error: reason });
-        }
-        logger.warn(`⚠️  Job ${jobId} — 0 tweets collected, marked as failed`);
-      } else {
-        await updateJobStatus(jobId, userId, 'completed', tweets.length);
-        if (io) {
-          io.to(`user:${userId}`).emit('crawler:job_completed', { jobId, userId, collectedCount: tweets.length, targetCount });
-        }
-        logger.info(`✅ Job ${jobId} completed. Collected ${tweets.length} tweets`);
-      }
-
-      result = { success: tweets.length > 0, collected: tweets.length, jobId };
-      return result;
-
-    } catch (error) {
-      logger.error(`❌ Job ${jobId} failed:`, error);
-
-      await updateJobStatus(jobId, userId, 'failed', 0, error.message);
-
-      if (io) {
-        io.to(`user:${userId}`).emit('crawler:job_failed', { jobId, userId, error: error.message });
-      }
-
-      throw error;
-
-    } finally {
-      if (crawler) {
-        await crawler.close().catch(e => logger.warn(`⚠️  Error closing crawler for job ${jobId}: ${e.message}`));
-      }
-      _setActiveCrawler(null);
-      userSubmissionGuard.release(userId);
-      queueAdmissionGuard.finish();
-
-      // Inter-job cooldown
-      const cooldown = result && result.cancelled
-        ? 5000
-        : result
-          ? INTER_JOB_COOLDOWN_MS + Math.random() * 15000
-          : 15000;
-      logger.info(`⏱️  Post-job cooldown: ${Math.round(cooldown / 1000)}s...`);
-      await new Promise(resolve => setTimeout(resolve, cooldown));
-    }
-  });
-  
-  queue.on('failed', (job, err) => {
-    logger.error(`❌ Job ${job.id} failed permanently:`, err.message);
-  });
-  
-  queue.on('completed', (job, result) => {
-    logger.info(`✅ Job ${job.id} completed:`, result);
-  });
-}
-
-/**
- * Submit new crawling job
- */
-async function submitCrawlJob(userId, keyword, targetCount = 100, config = {}, parentJobId = null) {
+async function loadXCookies(userId) {
+  const [[row]] = await getDb().execute(
+    'SELECT x_cookies FROM user_api_credentials WHERE user_id = ? AND is_active = TRUE LIMIT 1', [userId]
+  );
   try {
-    if (!userSubmissionGuard.tryQueue(userId)) {
-      throw new Error('Job crawl sedang berjalan atau menunggu untuk pengguna ini. Tunggu sampai selesai sebelum mengirim ulang.');
-    }
-
-    if (!queueAdmissionGuard.tryEnter()) {
-      throw new Error('Server sedang sibuk dengan crawl lain. Silakan tunggu beberapa saat lalu coba lagi.');
-    }
-
-    const queue = createJobQueue();
-    const jobId = uuidv4();
-    
-    const configForDatabase = { ...config };
-    delete configForDatabase.xCookies;
-
-    const db = getDb();
-
-    const sinceDate = configForDatabase.sinceDate || null;
-    const untilDate = configForDatabase.untilDate || null;
-
-    await db.execute(`
-      INSERT INTO crawler_jobs (job_id, user_id, keyword, target_count, status, config, since_date, until_date)
-      VALUES (?, ?, ?, ?, 'queued', ?, ?, ?)
-    `, [jobId, userId, keyword, targetCount, JSON.stringify(configForDatabase), sinceDate, untilDate]);
-    
-    await db.execute(`
-      INSERT INTO crawler_job_progress (job_id, user_id, status_message)
-      VALUES (?, ?, 'Queued for processing')
-    `, [jobId, userId]);
-    
-    const job = await queue.add(
-      {
-        userId,
-        keyword,
-        targetCount,
-        config: {
-          headless: true,
-          rateLimit: 2000,
-          maxRetries: 3,
-          ...config
-        }
-      },
-      {
-        jobId: jobId,
-        attempts: 3,
-        backoff: {
-          type: 'exponential',
-          delay: 2000
-        },
-        removeOnComplete: false,
-        removeOnFail: false
-      }
-    );
-    
-    logger.info(`📌 Job submitted: ${jobId}`);
-    
-    return {
-      success: true,
-      jobId,
-      status: 'queued'
-    };
-    
-  } catch (error) {
-    queueAdmissionGuard.releaseQueued();
-    userSubmissionGuard.release(userId);
-    logger.error('Error submitting job:', error);
-    throw error;
+    return row?.x_cookies ? JSON.parse(row.x_cookies) : null;
+  } catch {
+    return null;
   }
+}
+
+async function requireXSession(userId) {
+  const cookies = await loadXCookies(userId);
+  if (hasValidSession(cookies)) return cookies;
+  throw new CrawlError(
+    'LOGIN_REQUIRED', 'Cookie X belum diatur atau sudah kedaluwarsa. Impor cookie di halaman Profil terlebih dahulu.', false
+  );
+}
+
+const parseConfig = (config) => (typeof config === 'string' ? JSON.parse(config) : config) || {};
+
+async function setJobState(jobId, status, { collected = null, message = null, error = null } = {}) {
+  const db = getDb();
+  await db.execute(
+    `UPDATE crawler_jobs
+     SET status = ?,
+         collected_count = COALESCE(?, collected_count),
+         started_at = IF(? = 'processing', COALESCE(started_at, NOW()), started_at),
+         completed_at = IF(? = 'completed', NOW(), NULL),
+         updated_at = NOW()
+     WHERE job_id = ?`,
+    [status, collected, status, status, jobId]
+  );
+  await db.execute(
+    `UPDATE crawler_job_progress
+     SET status_message = ?, last_error = ?, total_collected = COALESCE(?, total_collected), updated_at = NOW()
+     WHERE job_id = ?`,
+    [message?.slice(0, 255) ?? null, error?.slice(0, 255) ?? null, collected, jobId]
+  );
+}
+
+/** Simpan tweet begitu diterima; duplikat di koleksi yang sama diabaikan database. */
+async function saveTweets(userId, collectionPk, tweets) {
+  const db = getDb();
+  for (let i = 0; i < tweets.length; i += INSERT_CHUNK_SIZE) {
+    await db.query(
+      `INSERT IGNORE INTO crawler_tweets
+       (tweet_id, collection_id, user_id, text, username, author_id,
+        created_at_tweet, url, likes, retweets, replies, source) VALUES ?`,
+      [tweets.slice(i, i + INSERT_CHUNK_SIZE).map((t) => [
+        t.id, collectionPk, userId, t.text, t.username, t.authorId,
+        t.created_at ? new Date(t.created_at) : null, t.url, t.likes, t.retweets, t.replies, 'crawler'
+      ])]
+    );
+  }
+  await db.execute(
+    `UPDATE crawler_collections
+     SET tweet_count = (SELECT COUNT(*) FROM crawler_tweets WHERE collection_id = ?), updated_at = NOW()
+     WHERE id = ?`,
+    [collectionPk, collectionPk]
+  );
+}
+
+// ── Pemrosesan ──────────────────────────────────────────────────────────────
+
+async function waitForCooldown(jobId) {
+  const readyAt = lastFinishedAt + COOLDOWN_MS;
+  while (Date.now() < readyAt && !cancelledJobs.has(jobId)) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+}
+
+/** Jalankan satu job. Bila job pernah terhenti, dilanjutkan dari tweet terakhir yang tersimpan. */
+async function processCrawlJob(bullJob) {
+  const jobId = String(bullJob.id);
+  const db = getDb();
+  const [[job]] = await db.execute('SELECT * FROM crawler_jobs WHERE job_id = ?', [jobId]);
+  if (!job || job.status === 'cancelled') return; // dihapus atau dibatalkan saat mengantre
+
+  const { user_id: userId, keyword, target_count: target } = job;
+  const config = parseConfig(job.config);
+  const previouslyCollected = job.collected_count || 0;
+  let collected = previouslyCollected;
+  activeJobId = jobId;
+
+  const report = async (message) => {
+    await db.execute(
+      'UPDATE crawler_job_progress SET total_collected = ?, status_message = ?, updated_at = NOW() WHERE job_id = ?',
+      [collected, message, jobId]
+    );
+    emit(userId, 'job_progress', {
+      jobId, collected, total: target, progress: Math.round((collected / target) * 100), statusMessage: message
+    });
+  };
+
+  try {
+    await waitForCooldown(jobId);
+    if (!cancelledJobs.has(jobId)) await setJobState(jobId, 'processing', { message: 'Membuka pencarian X' });
+
+    const [[collection]] = await db.execute(
+      'SELECT id FROM crawler_collections WHERE collection_id = ? AND user_id = ?', [config.collectionId, userId]
+    );
+    if (!collection) throw new CrawlError('NO_COLLECTION', 'Koleksi tujuan sudah dihapus.', false);
+    const [known] = await db.execute('SELECT tweet_id FROM crawler_tweets WHERE collection_id = ?', [collection.id]);
+
+    const crawler = new PlaywrightCrawler({
+      sinceDate: config.sinceDate,
+      untilDate: config.untilDate,
+      resumeUntil: config.resumeUntil,
+      xCookies: await requireXSession(userId),
+      knownIds: known.map((row) => row.tweet_id),
+      isCancelled: () => cancelledJobs.has(jobId),
+      onStatus: report,
+      onTweets: async (tweets, state) => {
+        await saveTweets(userId, collection.id, tweets);
+        collected = previouslyCollected + state.collected;
+        await db.execute(
+          "UPDATE crawler_jobs SET collected_count = ?, config = JSON_SET(config, '$.resumeUntil', ?) WHERE job_id = ?",
+          [collected, state.resumeUntil, jobId]
+        );
+        await report(`${collected}/${target} tweet tersimpan`);
+      }
+    });
+    const { reason } = await crawler.crawlTweets(keyword, target - previouslyCollected);
+
+    if (reason === 'cancelled') {
+      await setJobState(jobId, 'cancelled', { collected, message: 'Dibatalkan oleh pengguna' });
+      emit(userId, 'job_cancelled', { jobId, collectedCount: collected });
+      return;
+    }
+    if (reason === 'limit') {
+      throw new CrawlError('LIMIT', 'Pencarian dihentikan sementara karena terlalu panjang. Lanjutkan job untuk meneruskan.', false);
+    }
+
+    const message = {
+      target: `Target ${target} tweet tercapai`,
+      exhausted: collected
+        ? `Semua hasil sudah diambil: X hanya menampilkan ${collected} tweet baru`
+        : 'Tidak ada tweet baru untuk kata kunci dan rentang tanggal ini'
+    }[reason];
+    await setJobState(jobId, 'completed', { collected, message });
+    emit(userId, 'job_completed', { jobId, collectedCount: collected, targetCount: target, message });
+    logger.info(`Job ${jobId} selesai: ${message}`);
+  } catch (error) {
+    if (cancelledJobs.has(jobId)) {
+      await setJobState(jobId, 'cancelled', { collected, message: 'Dibatalkan oleh pengguna' });
+      return;
+    }
+    logger.error(`Job ${jobId} terhenti (${error.code || error.name}): ${error.message}`);
+
+    const attempt = bullJob.attemptsMade + 1;
+    if (error.retryable !== false && attempt < MAX_ATTEMPTS) {
+      const message = `${error.message} Mencoba lagi (${attempt + 1}/${MAX_ATTEMPTS})`;
+      await setJobState(jobId, 'queued', { collected, message, error: error.message });
+      emit(userId, 'job_progress', {
+        jobId, collected, total: target, progress: Math.round((collected / target) * 100), statusMessage: message
+      });
+      throw error; // Bull menjadwalkan percobaan berikutnya
+    }
+
+    await setJobState(jobId, collected ? 'suspended' : 'failed', { collected, message: error.message, error: error.message });
+    emit(userId, 'job_failed', { jobId, collectedCount: collected, error: error.message });
+    // Sudah dicatat sebagai gagal; tidak dilempar supaya Bull tidak mengulang.
+  } finally {
+    cancelledJobs.delete(jobId);
+    activeJobId = null;
+    lastFinishedAt = Date.now();
+  }
+}
+
+/**
+ * MySQL adalah catatan resmi, Redis hanya antrean kerja. Saat server menyala, antrean
+ * dibangun ulang supaya job yang terputus langsung diteruskan dari tweet terakhirnya.
+ * Ini juga membuang cookie X yang dulu disimpan versi lama di dalam data job.
+ */
+async function rebuildQueue() {
+  await queue.obliterate({ force: true });
+  const [jobs] = await getDb().execute(
+    "SELECT job_id FROM crawler_jobs WHERE status IN ('queued', 'processing') ORDER BY status = 'queued', id"
+  );
+  for (const { job_id: jobId } of jobs) await enqueue(jobId);
+  await queue.resume(); // obliterate menjeda antrean
+}
+
+async function initializeQueueProcessor() {
+  createJobQueue();
+  queue.on('error', (error) => logger.error(`Redis: ${error.message}`));
+  queue.on('failed', (job, error) => logger.warn(`Percobaan job ${job.id} gagal: ${error.message}`));
+  await rebuildQueue().catch((error) => logger.error(`Antrean gagal dibangun ulang: ${error.message}`));
+  queue.process(1, processCrawlJob);
+}
+
+// ── Perintah dari API ───────────────────────────────────────────────────────
+
+const enqueue = (jobId) => createJobQueue().add({}, {
+  jobId,
+  attempts: MAX_ATTEMPTS,
+  backoff: { type: 'exponential', delay: RETRY_DELAY_MS },
+  removeOnComplete: true,
+  removeOnFail: true
+});
+
+async function submitCrawlJob(userId, keyword, targetCount, { sinceDate = null, untilDate = null, collectionId }) {
+  const db = getDb();
+  const [[active]] = await db.execute(
+    `SELECT COUNT(*) AS total, COALESCE(SUM(user_id = ?), 0) AS mine
+     FROM crawler_jobs WHERE status IN ('queued', 'processing')`,
+    [userId]
+  );
+  if (Number(active.mine) >= MAX_JOBS_PER_USER) {
+    throw new CrawlError('TOO_MANY_JOBS', `Maksimal ${MAX_JOBS_PER_USER} job boleh menunggu sekaligus. Tunggu sebagian selesai.`, false);
+  }
+  if (active.total >= MAX_JOBS_TOTAL) {
+    throw new CrawlError('SERVER_BUSY', 'Server sedang sibuk dengan crawl lain. Coba lagi beberapa saat lagi.', false);
+  }
+
+  const jobId = uuidv4();
+  await db.execute(
+    `INSERT INTO crawler_jobs (job_id, user_id, keyword, target_count, status, config, since_date, until_date)
+     VALUES (?, ?, ?, ?, 'queued', ?, ?, ?)`,
+    [jobId, userId, keyword, targetCount, JSON.stringify({ sinceDate, untilDate, collectionId }), sinceDate, untilDate]
+  );
+  await db.execute(
+    "INSERT INTO crawler_job_progress (job_id, user_id, status_message) VALUES (?, ?, 'Menunggu giliran')", [jobId, userId]
+  );
+  await enqueue(jobId);
+  return { success: true, jobId, status: 'queued' };
+}
+
+/** Teruskan job yang terhenti, tanpa mengulang tweet yang sudah tersimpan. */
+async function resumeCrawlJob(jobId) {
+  if (activeJobId === jobId) {
+    throw new CrawlError('JOB_ALREADY_RUNNING', 'Job masih dalam proses berhenti. Coba lagi sebentar lagi.', false);
+  }
+  cancelledJobs.delete(jobId);
+  await (await createJobQueue().getJob(jobId))?.remove();
+  await setJobState(jobId, 'queued', { message: 'Menunggu giliran' });
+  await enqueue(jobId);
+}
+
+async function cancelCrawlJob(jobId) {
+  const running = activeJobId === jobId;
+  if (running) cancelledJobs.add(jobId); // crawler berhenti di pengecekan berikutnya
+  // Dicatat sekarang juga, supaya job tidak hidup lagi bila server mati sebelum crawler berhenti.
+  await setJobState(jobId, 'cancelled', { message: 'Dibatalkan oleh pengguna' });
+  if (running) return;
+  // Bila penghapusan dari antrean kalah cepat, processCrawlJob membaca status 'cancelled'.
+  await createJobQueue().getJob(jobId).then((job) => job?.remove())
+    .catch((error) => logger.warn(`Job ${jobId} tidak dapat dihapus dari antrean: ${error.message}`));
+}
+
+async function stopAllJobs(userId) {
+  const [jobs] = await getDb().execute(
+    "SELECT job_id FROM crawler_jobs WHERE user_id = ? AND status IN ('queued', 'processing')", [userId]
+  );
+  for (const { job_id: jobId } of jobs) await cancelCrawlJob(jobId);
+  return { cancelled: jobs.length };
 }
 
 /**
@@ -443,177 +388,23 @@ async function getUserJobs(userId, limit = 20, collectionId = null) {
   }
 }
 
-/**
- * Update job status in database
- */
-async function updateJobStatus(jobId, userId, status, collectedCount = 0, errorMessage = null) {
-  try {
-    const db = getDb();
-
-    let query = 'UPDATE crawler_jobs SET status = ?, collected_count = ?, updated_at = NOW()';
-    const params = [status, collectedCount];
-
-    if (status === 'completed') {
-      query += ', completed_at = NOW()';
-    } else if (status === 'processing' || status === 'failed') {
-      query += ', started_at = NOW()';
-    }
-
-    query += ' WHERE job_id = ? AND user_id = ?';
-    params.push(jobId, userId);
-
-    await db.execute(query, params);
-
-    if (status === 'failed' && errorMessage) {
-      const truncatedError = errorMessage.substring(0, 255);
-      await db.execute(`
-        UPDATE crawler_job_progress
-        SET last_error = ?, status_message = ?
-        WHERE job_id = ? AND user_id = ?
-      `, [truncatedError, `Failed: ${truncatedError}`, jobId, userId]);
-    }
-  } catch (error) {
-    logger.error('Error updating job status:', { 
-        errorMessage: error.message, 
-        jobId, 
-        userId, 
-        stack: error.stack 
-    });
-  }
-}
-
-/**
- * Update job progress in database and emit real-time WebSocket event
- */
-async function updateJobProgress(jobId, userId, collected, total) {
-  try {
-    const db = getDb();
-
-    const progress = Math.round((collected / total) * 100);
-    const statusMessage = `Processing... ${progress}% complete (${collected}/${total} tweets)`;
-
-    await db.execute(`
-      UPDATE crawler_job_progress
-      SET total_collected = ?, status_message = ?, updated_at = NOW()
-      WHERE job_id = ? AND user_id = ?
-    `, [
-      collected,
-      statusMessage,
-      jobId,
-      userId
-    ]);
-
-    if (io) {
-      io.to(`user:${userId}`).emit('crawler:job_progress', {
-        jobId,
-        userId,
-        collected,
-        total,
-        progress,
-        statusMessage
-      });
-    }
-  } catch (error) {
-    logger.error('Error updating job progress:', error);
-  }
-}
-
-/**
- * Save tweets to database
- */
-async function saveTweetsToDB(jobId, userId, keyword, tweets, collectionId = null) {
-  try {
-    const db = getDb();
-
-    let collectionPk = null;
-    if (collectionId) {
-      const [rows] = await db.execute(
-        'SELECT id FROM crawler_collections WHERE collection_id = ? AND user_id = ?',
-        [collectionId, userId]
-      );
-      if (rows.length > 0) collectionPk = rows[0].id;
-    }
-
-    const lockKey = collectionPk ? `collection:${collectionPk}` : `job:${jobId}`;
-
-    await collectionWriteMutex(lockKey, async () => {
-      let saved = 0;
-      for (const tweet of tweets) {
-        const tweetId = tweet.id || tweet.tweetId || null;
-
-        if (collectionPk) {
-          await db.execute(`
-            INSERT IGNORE INTO crawler_tweets
-              (tweet_id, collection_id, user_id, text, username, author_id,
-               created_at_tweet, url, likes, retweets, replies, source)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'crawler')
-          `, [
-            tweetId,
-            collectionPk,
-            userId,
-            tweet.text || '',
-            tweet.username || tweet.author || '',
-            tweet.authorId || tweet.userId || null,
-            tweet.created_at || tweet.createdAt || tweet.date || null,
-            tweet.url || null,
-            tweet.likes || tweet.likeCount || 0,
-            tweet.retweets || tweet.retweetCount || 0,
-            tweet.replies || tweet.replyCount || 0,
-          ]);
-          saved++;
-        } else {
-          await db.execute(`
-            INSERT INTO raw_twitter_data
-              (user_id, job_id, session_id, raw_data, clean_text, collected_via, created_at)
-            VALUES (?, ?, ?, ?, 'crawler', NOW())
-          `, [userId, jobId, `crawler_${jobId}`, JSON.stringify(tweet), tweet.text]);
-          saved++;
-        }
-      }
-
-      if (collectionPk) {
-        await db.execute(`
-          UPDATE crawler_collections
-          SET tweet_count = (SELECT COUNT(*) FROM crawler_tweets WHERE collection_id = ?),
-              updated_at = CURRENT_TIMESTAMP
-          WHERE id = ?
-        `, [collectionPk, collectionPk]);
-      }
-
-      logger.info(`💾 Saved ${saved} tweets to database`);
-    });
-  } catch (error) {
-    logger.error('Error saving tweets to DB:', error);
-    throw error;
-  }
-}
-
-// Safely close resources without abruptly killing the process via process.exit
 async function cleanupResources() {
-  logger.info('🧹 Cleaning up queue resources...');
-  try {
-    if (_activeCrawler) {
-      await _activeCrawler.close().catch(() => {});
-      _activeCrawler = null;
-    }
-    if (_queue) await _queue.close().catch(() => {});
-    await redisClient.quit().catch(() => {});
-  } catch (e) {
-    logger.error('Error cleaning up resources:', e.message);
-  }
+  await queue?.close().catch(() => {});
 }
 
 process.once('SIGTERM', cleanupResources);
 process.once('SIGINT', cleanupResources);
 
 module.exports = {
+  MAX_TARGET,
   createJobQueue,
   initializeQueueProcessor,
+  requireXSession,
   submitCrawlJob,
+  resumeCrawlJob,
   cancelCrawlJob,
   stopAllJobs,
   getJobStatus,
   getUserJobs,
-  redisClient,
   setIO
 };

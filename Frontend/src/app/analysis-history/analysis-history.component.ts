@@ -1,4 +1,5 @@
 import { Component, OnInit, OnDestroy, ElementRef, Renderer2, Inject } from '@angular/core';
+import { StatusLabelPipe } from '../shared/status-label.pipe';
 import { DOCUMENT } from '@angular/common';
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
@@ -75,7 +76,7 @@ interface AnalysisDetail {
 @Component({
   selector: 'app-analysis-history',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, StatusLabelPipe],
   templateUrl: './analysis-history.component.html',
   styleUrls: ['./analysis-history.component.css']
 })
@@ -298,7 +299,7 @@ export class AnalysisHistoryComponent implements OnInit, OnDestroy {
   }
 
   formatDate(dateString: string): string {
-    return new Date(dateString).toLocaleDateString('en-US', {
+    return new Date(dateString).toLocaleDateString('id-ID', {
       year: 'numeric',
       month: 'short',
       day: 'numeric',
@@ -309,25 +310,26 @@ export class AnalysisHistoryComponent implements OnInit, OnDestroy {
 
   getSentimentColor(sentiment: string): string {
     switch (sentiment?.toLowerCase()) {
-      case 'positive': return '#28a745';
-      case 'negative': return '#dc3545';
-      case 'neutral': return '#6c757d';
-      default: return '#6c757d';
+      case 'positive': return '#237a4b';
+      case 'negative': return '#b3372b';
+      case 'neutral': return '#586374';
+      default: return '#586374';
     }
   }
 
   getStatusColor(status: string): string {
     switch (status) {
-      case 'completed': return '#28a745';
-      case 'failed': return '#dc3545';
-      case 'processing': return '#ffc107';
-      case 'pending': return '#6c757d';
-      default: return '#6c757d';
+      case 'completed': return '#237a4b';
+      case 'failed': return '#b3372b';
+      case 'processing': return '#94660c';
+      case 'pending': return '#586374';
+      default: return '#586374';
     }
   }
 
-  getAnalysisTypeIcon(type: string): string {
-    return type === 'api' ? '🔗' : '👤';
+  getAnalysisTypeLabel(type: string): string {
+    const labels: Record<string, string> = { inset: 'InSet Lexicon', library: 'Word Library', api: 'API' };
+    return labels[type] || 'Label Manual';
   }
 
   private parseResults(distributionStr: string): {
@@ -453,32 +455,10 @@ export class AnalysisHistoryComponent implements OnInit, OnDestroy {
     }
   }
 
-  getConfidenceScore(detail: AnalysisDetail): string {
-    const confidence = detail.prediction_confidence || detail.confidence;
-    if (confidence) {
-      return (confidence * 100).toFixed(1) + '%';
-    }
-    return 'N/A';
-  }
-
-  getConfidenceValue(detail: AnalysisDetail): number {
-    return detail.prediction_confidence || detail.confidence || 0;
-  }
-
   getConfidenceClass(confidence: number): string {
     if (confidence > 0.8) return 'high-confidence';
     if (confidence > 0.6) return 'medium-confidence';
     return 'low-confidence';
-  }
-
-  formatTimestamp(timestamp: string): string {
-    if (!timestamp) return '';
-    return new Date(timestamp).toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    });
   }
 
   getVisiblePages(): (number | string)[] {

@@ -21,7 +21,7 @@ export const adminGuard = () => {
         return true;
       } else {
         // User is authenticated but not admin, redirect to home
-        router.navigate(['/home']);
+        router.navigate(['/analysis']);
         return false;
       }
     })

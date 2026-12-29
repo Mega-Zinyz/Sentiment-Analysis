@@ -4,54 +4,38 @@
 
   <!-- Header -->
   <div class="analysis-header">
-    <h1>📊 Analisis Sentimen</h1>
+    <h1>Analisis Sentimen</h1>
     <p class="header-subtitle">Upload data, pilih metode analisis, dan dapatkan hasil evaluasi lengkap</p>
   </div>
 
   <!-- Error/Success Messages -->
   <div *ngIf="error" class="alert alert-error">
-    <span class="alert-icon">❌</span>
+    <span class="alert-icon"><i class="fa-solid fa-xmark" aria-hidden="true"></i></span>
     {{ error }}
   </div>
   <div *ngIf="success" class="alert alert-success">
-    <span class="alert-icon">✅</span>
+    <span class="alert-icon"><i class="fa-solid fa-circle-check" aria-hidden="true"></i></span>
     {{ success }}
   </div>
 
-  <!-- ═══════════════════════════════════════════════════════
-       Mode Selection (pilih Crawler vs Upload)
-       ═══════════════════════════════════════════════════════ -->
+  <!-- Mode Selection (pilih Crawler vs Upload) -->
   <div *ngIf="analysisMode === 'choose'" class="mode-selection">
     <h2>Pilih Sumber Data</h2>
     <div class="mode-cards">
       <div class="mode-card" (click)="selectCrawler()">
-        <div class="card-icon">🐦</div>
-        <h3>Playwright Crawl Data</h3>
-        <p>Gunakan data yang dikumpulkan Playwright dari X/Twitter.</p>
-        <div class="card-features">
-          <span class="feature">✓ Crawl X/Twitter</span>
-          <span class="feature">✓ Keyword search</span>
-          <span class="feature">✓ Analisis data crawled</span>
-        </div>
+        <h3>Ambil dari X/Twitter</h3>
+        <p>Kumpulkan tweet berdasarkan kata kunci dan rentang tanggal.</p>
         <button class="card-button primary">Buka Crawler</button>
       </div>
       <div class="mode-card" (click)="selectUploadFile()">
-        <div class="card-icon">📄</div>
-        <h3>Upload File Dataset</h3>
-        <p>Upload file (.txt, .csv, .tsv, .xlsx) berisi data tweet.</p>
-        <div class="card-features">
-          <span class="feature">✓ TXT, CSV, TSV, XLSX</span>
-          <span class="feature">✓ Upload manual</span>
-          <span class="feature">✓ Auto-konversi format</span>
-        </div>
+        <h3>Unggah dataset</h3>
+        <p>Pakai berkas TXT, CSV, TSV, atau XLSX, atau tempel teks langsung.</p>
         <button class="card-button secondary">Upload File</button>
       </div>
     </div>
   </div>
 
-  <!-- ═══════════════════════════════════════════════════════
-       Upload Mode: main container for all steps
-       ═══════════════════════════════════════════════════════ -->
+  <!-- Upload Mode: main container for all steps -->
   <div *ngIf="analysisMode === 'upload-file'" class="upload-mode">
 
     <!-- Back to mode selection -->
@@ -59,7 +43,7 @@
       ← Kembali ke Pilih Sumber Data
     </button>
 
-    <!-- ─── Dynamic Progress Bar ─────────────────────────── -->
+    <!--  Dynamic Progress Bar -->
     <div class="progress-steps">
       <ng-container *ngFor="let step of progressSteps; let i = index">
         <div class="step"
@@ -73,20 +57,20 @@
       </ng-container>
     </div>
 
-    <!-- ─── Existing Sessions ─────────────────────────────── -->
+    <!--  Existing Sessions -->
     <div *ngIf="sessions && sessions.length > 0" class="existing-sessions">
-      <h3>📋 Sesi yang Tersedia</h3>
+      <h3>Sesi yang Tersedia</h3>
       <div class="sessions-grid">
         <div *ngFor="let session of sessions" class="session-card" (click)="selectSession(session)">
           <div class="session-header">
-            <h4>{{ session.session_id }}</h4>
-            <div class="session-status" [class]="session.status">{{ getStatusLabel(session.status) }}</div>
+            <h4>{{ session.session_name || session.session_id }}</h4>
+            <div class="session-status" [class]="session.status">{{ session.status | statusLabel }}</div>
           </div>
           <div class="session-stats">
-            <span class="stat">📊 {{ session.total_items }} data</span>
-            <span class="stat" *ngIf="session.labeled_items > 0">🏷️ {{ session.labeled_items }} dilabeli</span>
-            <span class="stat library-info" *ngIf="session.library_name">📁 {{ session.library_name }}</span>
-            <span class="stat" *ngIf="session.analysis_type === 'inset'">📚 InSet</span>
+            <span class="stat">{{ session.total_items }} data</span>
+            <span class="stat" *ngIf="session.labeled_items > 0">{{ session.labeled_items }} dilabeli</span>
+            <span class="stat library-info" *ngIf="session.library_name">{{ session.library_name }}</span>
+            <span class="stat" *ngIf="session.analysis_type === 'inset'">InSet</span>
           </div>
           <div class="session-actions">
             <button class="btn-continue" [disabled]="loading.sessions">Lanjutkan</button>
@@ -94,10 +78,10 @@
                     *ngIf="session.status === 'completed'"
                     (click)="reanalyzeSession(session); $event.stopPropagation()"
                     title="Jalankan ulang analisis dengan threshold baru">
-              🔄 Analisis Ulang
+              Analisis Ulang
             </button>
-            <button class="btn-secondary small" (click)="viewSessionData(session); $event.stopPropagation()">👁️ Lihat Data</button>
-            <button class="btn-delete" (click)="deleteSession(session); $event.stopPropagation()">🗑️</button>
+            <button class="btn-secondary small" (click)="viewSessionData(session); $event.stopPropagation()">Lihat Data</button>
+            <button class="btn-delete" (click)="deleteSession(session); $event.stopPropagation()"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button>
           </div>
         </div>
       </div>
@@ -107,8 +91,8 @@
     <div *ngIf="viewingDataSession" class="modal-overlay" (click)="closeDataViewer()">
       <div class="modal-content data-viewer" (click)="$event.stopPropagation()">
         <div class="modal-header">
-          <h3>📊 Raw Data: {{ viewingDataSession.session_id }}</h3>
-          <button class="btn-close" (click)="closeDataViewer()">✕</button>
+          <h3>Data: {{ viewingDataSession.session_name || viewingDataSession.session_id }}</h3>
+          <button class="btn-close" (click)="closeDataViewer()"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
         <div class="modal-body">
           <div class="data-viewer-controls">
@@ -116,11 +100,11 @@
               Menampilkan {{ ((dataCurrentPage - 1) * dataPageSize) + 1 }} - {{ Math.min(dataCurrentPage * dataPageSize, viewingDataSession.total_items) }} dari {{ viewingDataSession.total_items }} data
             </span>
             <div class="pagination-controls">
-              <button class="btn-secondary small" (click)="loadDataPage(1)" [disabled]="dataCurrentPage === 1">⏮️</button>
-              <button class="btn-secondary small" (click)="loadDataPage(dataCurrentPage - 1)" [disabled]="dataCurrentPage === 1">◀️</button>
+              <button class="btn-secondary small" (click)="loadDataPage(1)" [disabled]="dataCurrentPage === 1"><i class="fa-solid fa-angles-left" aria-hidden="true"></i></button>
+              <button class="btn-secondary small" (click)="loadDataPage(dataCurrentPage - 1)" [disabled]="dataCurrentPage === 1"><i class="fa-solid fa-angle-left" aria-hidden="true"></i></button>
               <span class="page-indicator">Hal {{ dataCurrentPage }} / {{ dataTotalPages }}</span>
-              <button class="btn-secondary small" (click)="loadDataPage(dataCurrentPage + 1)" [disabled]="dataCurrentPage === dataTotalPages">▶️</button>
-              <button class="btn-secondary small" (click)="loadDataPage(dataTotalPages)" [disabled]="dataCurrentPage === dataTotalPages">⏭️</button>
+              <button class="btn-secondary small" (click)="loadDataPage(dataCurrentPage + 1)" [disabled]="dataCurrentPage === dataTotalPages"><i class="fa-solid fa-angle-right" aria-hidden="true"></i></button>
+              <button class="btn-secondary small" (click)="loadDataPage(dataTotalPages)" [disabled]="dataCurrentPage === dataTotalPages"><i class="fa-solid fa-angles-right" aria-hidden="true"></i></button>
             </div>
           </div>
           <div class="data-table-container">
@@ -145,15 +129,15 @@
                   <td>{{ item.username_extracted || '-' }}</td>
                   <td>{{ item.timestamp_extracted ? formatDate(item.timestamp_extracted) : '-' }}</td>
                   <td>
-                    <span *ngIf="item.sentiment_label" class="label-badge" [class]="item.sentiment_label.toLowerCase()">{{ item.sentiment_label }}</span>
+                    <span *ngIf="item.sentiment_label" class="label-badge" [class]="item.sentiment_label.toLowerCase()">{{ item.sentiment_label | statusLabel }}</span>
                     <span *ngIf="!item.sentiment_label">-</span>
                   </td>
                   <td>
                     <div class="action-buttons">
-                      <button *ngIf="editingItemId !== item.id" class="btn-icon edit" (click)="startEditItem(item)">✏️</button>
-                      <button *ngIf="editingItemId === item.id" class="btn-icon save" (click)="saveEditItem(item)">💾</button>
-                      <button *ngIf="editingItemId === item.id" class="btn-icon cancel" (click)="cancelEditItem()">❌</button>
-                      <button *ngIf="editingItemId !== item.id" class="btn-icon delete" (click)="deleteItem(item)">🗑️</button>
+                      <button *ngIf="editingItemId !== item.id" class="btn-icon edit" (click)="startEditItem(item)"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
+                      <button *ngIf="editingItemId === item.id" class="btn-icon save" (click)="saveEditItem(item)"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i></button>
+                      <button *ngIf="editingItemId === item.id" class="btn-icon cancel" (click)="cancelEditItem()"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+                      <button *ngIf="editingItemId !== item.id" class="btn-icon delete" (click)="deleteItem(item)"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button>
                     </div>
                   </td>
                 </tr>
@@ -168,11 +152,9 @@
       </div>
     </div>
 
-    <!-- ═══════════════════════════════════════════════════════
-         STEP 1: Upload Data
-         ═══════════════════════════════════════════════════════ -->
+    <!-- STEP 1: Upload Data -->
     <div *ngIf="currentStep === 'upload'" class="upload-step">
-      <h3>📤 Upload Dataset</h3>
+      <h3>Upload Dataset</h3>
 
       <form [formGroup]="uploadForm" (ngSubmit)="uploadRawData()">
         <div class="form-group">
@@ -192,12 +174,12 @@
               <input type="file" id="fileInput" accept=".txt,.csv,.tsv,.xlsx,.xls"
                      (change)="onFileSelected($event)" [disabled]="loading.upload" style="display:none">
               <label for="fileInput" class="file-upload-button" [class.disabled]="loading.upload">
-                📁 Pilih file .txt, .csv, .tsv, atau .xlsx
+                Pilih file .txt, .csv, .tsv, atau .xlsx
               </label>
               <div *ngIf="selectedFile" class="file-selected-info">
                 <span class="file-name">{{ selectedFile.name }}</span>
                 <span class="file-size">({{ (selectedFile.size / 1024 / 1024).toFixed(1) }}MB)</span>
-                <span *ngIf="loading.upload" class="processing-badge">🔄 Memproses</span>
+                <span *ngIf="loading.upload" class="processing-badge">Memproses</span>
               </div>
             </div>
             <div class="upload-divider">ATAU</div>
@@ -216,26 +198,24 @@
 
         <div class="form-actions">
           <button type="submit" class="btn-primary"
-                  [disabled]="uploadForm.invalid || loading.upload || cleaningProgress.isActive || uploadProgress.isActive">
-            <span *ngIf="loading.upload && !cleaningProgress.isActive && !uploadProgress.isActive">⏳ Memulai Upload...</span>
-            <span *ngIf="!loading.upload && !cleaningProgress.isActive && !uploadProgress.isActive">🚀 Upload & Proses Data</span>
+                  [disabled]="uploadForm.invalid || loading.upload">
+            <span *ngIf="loading.upload">Memulai Upload...</span>
+            <span *ngIf="!loading.upload">Upload & Proses Data</span>
           </button>
-          <button *ngIf="loading.upload || cleaningProgress.isActive || uploadProgress.isActive"
+          <button *ngIf="loading.upload"
                   type="button" class="btn-secondary cancel-btn" (click)="cancelUpload()">
-            ❌ Batalkan
+            Batalkan
           </button>
         </div>
       </form>
     </div>
 
-    <!-- ═══════════════════════════════════════════════════════
-         STEP 2: Method Selection
-         ═══════════════════════════════════════════════════════ -->
+    <!-- STEP 2: Method Selection -->
     <div *ngIf="currentStep === 'method-selection'" class="method-selection-step">
       <div class="method-selection-header">
         <h3>Pilih Metode Analisis</h3>
         <p class="step-description">
-          Sesi: <strong>{{ currentSession?.session_id }}</strong>
+          Sesi: <strong>{{ currentSession?.session_name || currentSession?.session_id }}</strong>
           ({{ currentSession?.total_items | number }} data) —
           Pilih bagaimana tweet dilabeli dan dianalisis.
         </p>
@@ -245,50 +225,47 @@
 
         <!-- Card A: InSet Lexicon -->
         <div class="method-card method-inset" (click)="selectMethod('inset')">
-          <div class="method-rec-badge">⭐ Direkomendasikan untuk Skripsi</div>
-          <div class="method-icon">📚</div>
+          <div class="method-rec-badge">Disarankan</div>
           <h4>InSet Lexicon</h4>
           <p class="method-desc">
             Auto-labeling otomatis menggunakan kamus InSet (Indonesia Sentiment Lexicon),
             lalu training TF-IDF + ComplementNB dengan penanganan class imbalance.
           </p>
           <ul class="method-features">
-            <li>✓ Tidak perlu labeling manual</li>
-            <li>✓ Kontrol threshold kelas Neutral</li>
-            <li>✓ ComplementNB (anti-imbalance)</li>
-            <li>✓ Perbandingan Baseline vs CNB</li>
+            <li>Tidak perlu labeling manual</li>
+            <li>Kontrol threshold kelas netral</li>
+            <li>ComplementNB (anti-imbalance)</li>
+            <li>Perbandingan Baseline vs CNB</li>
           </ul>
           <button class="btn-primary method-btn">Gunakan InSet Lexicon →</button>
         </div>
 
         <!-- Card B: Word Library -->
         <div class="method-card method-library" (click)="selectMethod('library')">
-          <div class="method-icon">📁</div>
           <h4>Word Library</h4>
           <p class="method-desc">
             Analisis sentimen menggunakan library kata yang sudah ada.
             Cocok jika sudah punya training data dari sesi sebelumnya.
           </p>
           <ul class="method-features">
-            <li>✓ Pakai data training existing</li>
-            <li>✓ Analisis cepat</li>
-            <li>✓ Evaluasi train/test split</li>
+            <li>Pakai data training existing</li>
+            <li>Analisis cepat</li>
+            <li>Evaluasi train/test split</li>
           </ul>
           <button class="btn-secondary method-btn">Gunakan Library →</button>
         </div>
 
         <!-- Card C: Manual Labeling -->
         <div class="method-card method-manual" (click)="selectMethod('manual')">
-          <div class="method-icon">🏷️</div>
           <h4>Label Manual</h4>
           <p class="method-desc">
             Label tweet satu per satu, lalu import ke training library
             untuk digunakan di analisis selanjutnya.
           </p>
           <ul class="method-features">
-            <li>✓ Kontrol penuh atas label</li>
-            <li>✓ Import ke library existing atau baru</li>
-            <li>✓ Tambah data training berkualitas</li>
+            <li>Kontrol penuh atas label</li>
+            <li>Import ke library existing atau baru</li>
+            <li>Tambah data training berkualitas</li>
           </ul>
           <button class="btn-outline method-btn">Label Manual →</button>
         </div>
@@ -296,28 +273,25 @@
       </div>
     </div>
 
-    <!-- ═══════════════════════════════════════════════════════
-         STEP 3A: InSet Lexicon (standalone step)
-         ═══════════════════════════════════════════════════════ -->
+    <!-- STEP 3A: InSet Lexicon (standalone step) -->
     <div *ngIf="currentStep === 'inset'" class="inset-step">
 
       <div class="step-nav">
         <button class="btn-back-step" (click)="backToMethodSelection()">← Pilih Metode Lain</button>
-        <h3>📚 InSet Lexicon — Auto-Labeling & Analisis</h3>
+        <h3>InSet Lexicon — Auto-Labeling & Analisis</h3>
       </div>
 
       <div class="inset-panel">
         <div class="inset-panel-header">
           <p class="inset-desc">
             Setiap tweet di-score berdasarkan kamus InSet (Indonesia Sentiment Lexicon).
-            Skor &gt; <em>neutralMax</em> → <strong>Positive</strong>,
-            skor &lt; <em>neutralMin</em> → <strong>Negative</strong>,
-            antara keduanya → <strong>Neutral</strong>.
+            Skor &gt; <em>neutralMax</em> → <strong>Positif</strong>,
+            skor &lt; <em>neutralMin</em> → <strong>Negatif</strong>,
+            antara keduanya → <strong>Netral</strong>.
             Label ini menjadi training data untuk TF-IDF + ComplementNB.
           </p>
           <div class="inset-note">
-            <strong>Catatan:</strong> Negasi ("tidak bagus") tidak ditangani karena "tidak" adalah stopword —
-            catat sebagai keterbatasan dalam skripsi.
+            <strong>Catatan:</strong> Negasi seperti "tidak bagus" belum ditangani, karena "tidak" termasuk stopword.
           </div>
         </div>
 
@@ -328,7 +302,7 @@
             <input type="number" [(ngModel)]="neutralMin" step="0.1" min="-5" max="0"
                    class="threshold-input" [disabled]="insetStatus === 'loading'" />
           </div>
-          <div class="threshold-arrow">← Neutral →</div>
+          <div class="threshold-arrow">← Netral →</div>
           <div class="threshold-group">
             <label>Batas Atas Netral (neutralMax)</label>
             <input type="number" [(ngModel)]="neutralMax" step="0.1" min="0" max="5"
@@ -344,14 +318,14 @@
         <div class="inset-actions">
           <button class="btn-primary inset-btn" (click)="autoLabelWithInset()"
                   [disabled]="insetStatus === 'loading'">
-            <span *ngIf="insetStatus !== 'loading'">▶ Jalankan Auto-Labeling InSet</span>
-            <span *ngIf="insetStatus === 'loading'">⏳ Memproses {{ currentSession?.total_items | number }} tweet...</span>
+            <span *ngIf="insetStatus !== 'loading'">Jalankan Auto-Labeling InSet</span>
+            <span *ngIf="insetStatus === 'loading'">Memproses {{ currentSession?.total_items | number }} tweet...</span>
           </button>
 
           <button class="btn-secondary inset-btn" (click)="relabelWithThreshold()"
                   [disabled]="insetStatus !== 'done' || relabelLoading"
                   title="Re-klasifikasi menggunakan skor tersimpan">
-            <span *ngIf="!relabelLoading">↺ Terapkan Threshold Baru</span>
+            <span *ngIf="!relabelLoading">Terapkan Threshold Baru</span>
             <span *ngIf="relabelLoading">Menerapkan...</span>
           </button>
         </div>
@@ -362,21 +336,21 @@
 
           <div class="dist-bars">
             <div class="dist-bar-row">
-              <span class="dist-label positive-text">Positive</span>
+              <span class="dist-label positive-text">Positif</span>
               <div class="dist-bar-track">
                 <div class="dist-bar-fill positive-bg" [style.width]="insetPct(insetDistribution.Positive)"></div>
               </div>
               <span class="dist-count">{{ insetDistribution.Positive | number }} ({{ insetPct(insetDistribution.Positive) }})</span>
             </div>
             <div class="dist-bar-row">
-              <span class="dist-label negative-text">Negative</span>
+              <span class="dist-label negative-text">Negatif</span>
               <div class="dist-bar-track">
                 <div class="dist-bar-fill negative-bg" [style.width]="insetPct(insetDistribution.Negative)"></div>
               </div>
               <span class="dist-count">{{ insetDistribution.Negative | number }} ({{ insetPct(insetDistribution.Negative) }})</span>
             </div>
             <div class="dist-bar-row">
-              <span class="dist-label neutral-text">Neutral</span>
+              <span class="dist-label neutral-text">Netral</span>
               <div class="dist-bar-track">
                 <div class="dist-bar-fill neutral-bg" [style.width]="insetPct(insetDistribution.Neutral)"></div>
               </div>
@@ -386,27 +360,27 @@
 
           <div *ngIf="insetCoverage" class="inset-coverage">
             <span>Kata cocok InSet: {{ insetCoverage.withMatches | number }} tweet ({{ insetCoverage.matchRate }})</span>
-            <span> | Tanpa match: {{ insetCoverage.noMatches | number }} tweet (→ Neutral)</span>
+            <span> | Tanpa match: {{ insetCoverage.noMatches | number }} tweet (→ Netral)</span>
             <span> | Kamus InSet: {{ insetLexiconSize | number }} kata</span>
           </div>
 
           <!-- Minimum check -->
           <div class="inset-min-check">
             <span [class.ok]="insetDistribution.Positive >= 30" [class.warn]="insetDistribution.Positive < 30">
-              Positive: {{ insetDistribution.Positive >= 30 ? '✅' : '⚠️' }} {{ insetDistribution.Positive }}/30 min
+              Positif: {{ insetDistribution.Positive >= 30 ? 'cukup' : 'kurang' }} {{ insetDistribution.Positive }}/30 min
             </span>
             <span [class.ok]="insetDistribution.Negative >= 30" [class.warn]="insetDistribution.Negative < 30">
-              Negative: {{ insetDistribution.Negative >= 30 ? '✅' : '⚠️' }} {{ insetDistribution.Negative }}/30 min
+              Negatif: {{ insetDistribution.Negative >= 30 ? 'cukup' : 'kurang' }} {{ insetDistribution.Negative }}/30 min
             </span>
             <span [class.ok]="insetDistribution.Neutral >= 30" [class.warn]="insetDistribution.Neutral < 30">
-              Neutral: {{ insetDistribution.Neutral >= 30 ? '✅' : '⚠️' }} {{ insetDistribution.Neutral }}/30 min
+              Netral: {{ insetDistribution.Neutral >= 30 ? 'cukup' : 'kurang' }} {{ insetDistribution.Neutral }}/30 min
             </span>
           </div>
 
           <button class="btn-primary" style="margin-top:16px;width:100%"
                   (click)="runInsetAnalysis()"
                   [disabled]="insetDistribution.Positive < 30 || insetDistribution.Negative < 30 || insetDistribution.Neutral < 30">
-            🤖 Lanjutkan ke Analisis TF-IDF + ComplementNB
+            Lanjutkan ke Analisis TF-IDF + ComplementNB
           </button>
         </div>
 
@@ -414,40 +388,38 @@
       </div>
     </div>
 
-    <!-- ═══════════════════════════════════════════════════════
-         STEP 3B: Library Selection (untuk metode Library & Manual)
-         ═══════════════════════════════════════════════════════ -->
+    <!-- STEP 3B: Library Selection (untuk metode Library & Manual) -->
     <div *ngIf="currentStep === 'library-selection'" class="library-selection-step">
 
       <div class="step-nav">
         <button class="btn-back-step" (click)="backToMethodSelection()">← Pilih Metode Lain</button>
         <h3>
-          <span *ngIf="analysisMethod === 'library'">📁 Pilih Library untuk Analisis</span>
-          <span *ngIf="analysisMethod === 'manual'">📁 Pilih Library Tujuan Import</span>
+          <span *ngIf="analysisMethod === 'library'">Pilih Library untuk Analisis</span>
+          <span *ngIf="analysisMethod === 'manual'">Pilih Library Tujuan Import</span>
         </h3>
       </div>
 
       <!-- Library mode description -->
       <div class="method-context-banner" *ngIf="analysisMethod === 'library'">
-        <p>📊 Library yang dipilih akan digunakan sebagai training data Naive Bayes untuk menganalisis <strong>{{ currentSession?.total_items | number }} tweet</strong>.</p>
+        <p>Library yang dipilih akan digunakan sebagai training data Naive Bayes untuk menganalisis <strong>{{ currentSession?.total_items | number }} tweet</strong>.</p>
       </div>
       <div class="method-context-banner manual-banner" *ngIf="analysisMethod === 'manual'">
-        <p>🏷️ Anda akan melabeli tweet secara manual, lalu hasilnya diimpor ke library ini sebagai tambahan training data.</p>
+        <p>Anda akan melabeli tweet secara manual, lalu hasilnya diimpor ke library ini sebagai tambahan training data.</p>
       </div>
 
       <!-- Library Selection -->
       <div class="library-options">
         <div *ngIf="wordLibraries.length > 0" class="option-tabs">
           <button [class.active]="librarySelectionMode === 'existing'" (click)="librarySelectionMode = 'existing'">
-            📁 Library Existing
+            Library Existing
           </button>
           <button [class.active]="librarySelectionMode === 'new'" (click)="librarySelectionMode = 'new'">
-            ➕ Buat Library Baru
+            Buat Library Baru
           </button>
         </div>
 
         <div *ngIf="wordLibraries.length === 0" class="no-libraries-message">
-          <p>📂 Belum ada library. Buat library pertama Anda:</p>
+          <p>Belum ada library. Buat library pertama Anda:</p>
         </div>
 
         <!-- Existing library cards -->
@@ -456,8 +428,8 @@
             <div *ngFor="let lib of wordLibraries" class="library-card"
                  [class.selected]="selectedLibraryId === lib.id" (click)="selectedLibraryId = lib.id">
               <div class="card-header">
-                <h5>📁 {{ lib.name }}</h5>
-                <div class="selection-indicator" *ngIf="selectedLibraryId === lib.id">✓</div>
+                <h5>{{ lib.name }}</h5>
+                <div class="selection-indicator" *ngIf="selectedLibraryId === lib.id"><i class="fa-solid fa-check" aria-hidden="true"></i></div>
               </div>
               <p class="card-description" *ngIf="lib.description">{{ lib.description }}</p>
               <p class="card-description empty" *ngIf="!lib.description">Tidak ada deskripsi</p>
@@ -512,38 +484,36 @@
       <div class="library-actions">
         <!-- Mode: Library → langsung analisis -->
         <ng-container *ngIf="analysisMethod === 'library'">
-          <button class="btn-secondary" (click)="skipLibraryImport()">⏩ Skip ke Training Data</button>
+          <button class="btn-secondary" (click)="skipLibraryImport()">Skip ke Training Data</button>
           <button class="btn-primary"
                   (click)="runSentimentAnalysis()"
                   [disabled]="!selectedLibraryId && librarySelectionMode === 'existing'">
-            🤖 Analisis Sentimen ({{ (1-testSplit)*100 | number:'1.0-0' }}/{{ testSplit*100 | number:'1.0-0' }})
+            Analisis Sentimen ({{ (1-testSplit)*100 | number:'1.0-0' }}/{{ testSplit*100 | number:'1.0-0' }})
           </button>
         </ng-container>
 
         <!-- Mode: Manual → ke labeling -->
         <ng-container *ngIf="analysisMethod === 'manual'">
           <button class="btn-primary" (click)="proceedToLabeling()">
-            🏷️ Mulai Label Manual →
+            Mulai Label Manual →
           </button>
         </ng-container>
       </div>
     </div>
 
-    <!-- ═══════════════════════════════════════════════════════
-         STEP 3C: Manual Labeling (hanya untuk metode Manual)
-         ═══════════════════════════════════════════════════════ -->
+    <!-- STEP 3C: Manual Labeling (hanya untuk metode Manual) -->
     <div *ngIf="currentStep === 'labeling'" class="labeling-step">
 
       <div class="step-nav">
         <button class="btn-back-step" (click)="currentStep = 'library-selection'">← Pilih Library</button>
-        <h3>🏷️ Label Manual</h3>
+        <h3>Label Manual</h3>
       </div>
 
       <p class="step-description">
         Label <strong>{{ totalLabelingTarget }} sampel</strong>
         ({{ minPerClass }} positif, {{ minPerClass }} negatif, {{ minPerClass }} netral)
         untuk training data.
-        <small style="color:#888">(= round({{ currentSession?.total_items || 0 }} × 0.2 / 3) per kelas)</small>
+        <small style="color:#586374">(= round({{ currentSession?.total_items || 0 }} × 0.2 / 3) per kelas)</small>
       </p>
 
       <!-- Labeling Progress -->
@@ -553,17 +523,17 @@
           <button class="btn-secondary" (click)="resetLabeling()"
                   [disabled]="resettingLabels || totalLabeled === 0"
                   style="padding:8px 16px;font-size:.9em">
-            <span *ngIf="!resettingLabels">🔄 Reset Semua Label</span>
-            <span *ngIf="resettingLabels">⏳ Mereset...</span>
+            <span *ngIf="!resettingLabels">Reset Semua Label</span>
+            <span *ngIf="resettingLabels">Mereset...</span>
           </button>
         </div>
         <div class="progress-bar">
           <div class="progress-fill" [style.width.%]="labelingProgressPercent"></div>
         </div>
         <div class="label-counts">
-          <span class="count positive">✅ Positive: {{ labelingProgress.positive }}/{{ minPerClass }}</span>
-          <span class="count negative">❌ Negative: {{ labelingProgress.negative }}/{{ minPerClass }}</span>
-          <span class="count neutral">⚪ Neutral: {{ labelingProgress.neutral }}/{{ minPerClass }}</span>
+          <span class="count positive">Positif: {{ labelingProgress.positive }}/{{ minPerClass }}</span>
+          <span class="count negative">Negatif: {{ labelingProgress.negative }}/{{ minPerClass }}</span>
+          <span class="count neutral">Netral: {{ labelingProgress.neutral }}/{{ minPerClass }}</span>
         </div>
       </div>
 
@@ -574,39 +544,37 @@
           <div class="item-content">
             <div class="item-text">{{ item.clean_text }}</div>
             <div class="item-meta">
-              <span *ngIf="item.username_extracted">👤 {{ item.username_extracted }}</span>
-              <span *ngIf="item.timestamp_extracted">📅 {{ formatDate(item.timestamp_extracted) }}</span>
+              <span *ngIf="item.username_extracted">{{ item.username_extracted }}</span>
+              <span *ngIf="item.timestamp_extracted">{{ formatDate(item.timestamp_extracted) }}</span>
             </div>
           </div>
           <div class="labeling-buttons">
-            <button class="label-btn positive" (click)="labelItem(item, 'Positive')" [disabled]="labelingProgress.needed.positive <= 0">👍 Positive</button>
-            <button class="label-btn negative" (click)="labelItem(item, 'Negative')" [disabled]="labelingProgress.needed.negative <= 0">👎 Negative</button>
-            <button class="label-btn neutral"  (click)="labelItem(item, 'Neutral')"  [disabled]="labelingProgress.needed.neutral  <= 0">⚪ Neutral</button>
-            <button class="label-btn skip"     (click)="skipItem(item)" title="Lewati tweet ini">⏭ Lewati</button>
+            <button class="label-btn positive" (click)="labelItem(item, 'Positive')" [disabled]="labelingProgress.needed.positive <= 0">Positif</button>
+            <button class="label-btn negative" (click)="labelItem(item, 'Negative')" [disabled]="labelingProgress.needed.negative <= 0">Negatif</button>
+            <button class="label-btn neutral"  (click)="labelItem(item, 'Neutral')"  [disabled]="labelingProgress.needed.neutral  <= 0">Netral</button>
+            <button class="label-btn skip"     (click)="skipItem(item)" title="Lewati tweet ini">Lewati</button>
           </div>
         </div>
       </div>
 
       <div *ngIf="labelingData && labelingData.length === 0 && totalLabelingNeeded > 0" class="labeling-empty">
         <p>Semua tweet telah dilewati. Muat ulang untuk menampilkan tweet lain.</p>
-        <button class="btn-secondary" (click)="reloadLabelingData()">🔄 Muat Ulang</button>
+        <button class="btn-secondary" (click)="reloadLabelingData()">Muat Ulang</button>
       </div>
 
       <div *ngIf="totalLabelingNeeded === 0" class="labeling-complete">
-        <h4>🎉 Labeling Selesai!</h4>
+        <h4>Labeling Selesai!</h4>
         <p>{{ totalLabelingTarget }} sampel telah dilabeli. Klik tombol di bawah untuk import ke library.</p>
         <button class="btn-primary" (click)="proceedWithLabeledImport()" [disabled]="importingToLibrary">
-          <span *ngIf="importingToLibrary">⏳ Mengimpor...</span>
-          <span *ngIf="!importingToLibrary">✅ Import ke Training Library</span>
+          <span *ngIf="importingToLibrary">Mengimpor...</span>
+          <span *ngIf="!importingToLibrary">Import ke Training Library</span>
         </button>
       </div>
     </div>
 
-    <!-- ═══════════════════════════════════════════════════════
-         STEP 4: Analyzing (progress bar analisis berjalan)
-         ═══════════════════════════════════════════════════════ -->
+    <!-- STEP 4: Analyzing (progress bar analisis berjalan) -->
     <div *ngIf="currentStep === 'analyzing'" class="analyzing-step">
-      <h2>🤖 Menganalisis dengan {{ analysisProgress.libraryName }}</h2>
+      <h2>Menganalisis dengan {{ analysisProgress.libraryName }}</h2>
 
       <div class="analysis-progress-container">
         <div class="progress-header">
@@ -625,40 +593,34 @@
         </div>
 
         <div class="batch-info" *ngIf="analysisProgress.totalBatches > 1">
-          <span>📦 Batch {{ analysisProgress.currentBatch }} dari {{ analysisProgress.totalBatches }}</span>
+          <span>Batch {{ analysisProgress.currentBatch }} dari {{ analysisProgress.totalBatches }}</span>
         </div>
 
         <div class="analysis-status">
-          <div class="status-icon">⏳</div>
+          <div class="status-icon"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i></div>
           <p>Harap tunggu. Proses dapat memakan waktu beberapa menit untuk dataset besar.</p>
         </div>
 
         <div class="cancel-button-container">
           <button type="button" class="back-btn" (click)="returnToSessionsWhileAnalyzing()">
-            ◀️ Kembali ke Sesi
+            Kembali ke Sesi
           </button>
           <button type="button" class="cancel-analysis-btn" (click)="cancelAnalysis()">
-            🛑 Batalkan Analisis
+            Batalkan Analisis
           </button>
         </div>
       </div>
     </div>
 
-    <!-- ═══════════════════════════════════════════════════════
-         STEP 5: Results
-         ═══════════════════════════════════════════════════════ -->
+    <!-- STEP 5: Results -->
     <div *ngIf="currentStep === 'results'" class="results-step">
-      <div class="success-animation">
-        <div class="checkmark-circle"><div class="checkmark">✓</div></div>
-      </div>
-
-      <h2>✅ Analisis Selesai!</h2>
+      <h2>Hasil analisis</h2>
       <p class="results-summary">
         Berhasil menganalisis <strong>{{ analysisProgress.totalItems | number }}</strong> tweet
         menggunakan <strong>{{ analysisProgress.libraryName }}</strong>
       </p>
 
-      <!-- ─── Parameter Analisis yang Digunakan ─────────────────── -->
+      <!--  Parameter Analisis yang Digunakan -->
       <div class="analysis-params-bar">
         <span class="param-item">
           <span class="param-label">Train / Test Split</span>
@@ -680,33 +642,30 @@
                 *ngIf="currentSession"
                 (click)="reanalyzeSession(currentSession)"
                 title="Ganti threshold dan analisis ulang">
-          🔄 Analisis Ulang
+          Analisis Ulang
         </button>
       </div>
 
       <!-- Sentiment Distribution -->
       <div class="sentiment-distribution">
-        <h3>📊 Distribusi Sentimen (Prediksi Seluruh Dataset)</h3>
+        <h3>Distribusi Sentimen (Prediksi Seluruh Dataset)</h3>
         <div class="distribution-cards">
           <div class="sentiment-card positive">
-            <div class="sentiment-icon">😊</div>
-            <div class="sentiment-label">Positive</div>
+            <div class="sentiment-label">Positif</div>
             <div class="sentiment-count">{{ analysisProgress.sentimentCounts.positive | number }}</div>
             <div class="sentiment-percentage">
               {{ analysisProgress.totalItems > 0 ? ((analysisProgress.sentimentCounts.positive / analysisProgress.totalItems) * 100).toFixed(1) : 0 }}%
             </div>
           </div>
           <div class="sentiment-card negative">
-            <div class="sentiment-icon">😞</div>
-            <div class="sentiment-label">Negative</div>
+            <div class="sentiment-label">Negatif</div>
             <div class="sentiment-count">{{ analysisProgress.sentimentCounts.negative | number }}</div>
             <div class="sentiment-percentage">
               {{ analysisProgress.totalItems > 0 ? ((analysisProgress.sentimentCounts.negative / analysisProgress.totalItems) * 100).toFixed(1) : 0 }}%
             </div>
           </div>
           <div class="sentiment-card neutral">
-            <div class="sentiment-icon">😐</div>
-            <div class="sentiment-label">Neutral</div>
+            <div class="sentiment-label">Netral</div>
             <div class="sentiment-count">{{ analysisProgress.sentimentCounts.neutral | number }}</div>
             <div class="sentiment-percentage">
               {{ analysisProgress.totalItems > 0 ? ((analysisProgress.sentimentCounts.neutral / analysisProgress.totalItems) * 100).toFixed(1) : 0 }}%
@@ -715,13 +674,13 @@
         </div>
       </div>
 
-      <!-- ─── Metrik Evaluasi Resmi ─────────────────────────── -->
+      <!--  Metrik Evaluasi Resmi -->
       <div *ngIf="officialTestMetrics" class="official-metrics-panel">
         <div class="official-metrics-header">
           <h3>Metrik Evaluasi Resmi — ComplementNB + Sample Weight</h3>
           <p class="official-metrics-subtitle">
             Dihitung pada <strong>20% data uji</strong> (held-out dari train_test_split) —
-            bukan dari prediksi visualisasi di atas. Gunakan angka ini untuk laporan skripsi.
+            bukan dari prediksi visualisasi di atas.
           </p>
           <div *ngIf="analysisIsInsetMode" class="inset-mode-badge">Mode: InSet Lexicon</div>
         </div>
@@ -757,7 +716,7 @@
             </thead>
             <tbody>
               <tr *ngFor="let cls of ['Positive','Negative','Neutral']">
-                <td><span [class]="cls.toLowerCase() + '-text'">{{ cls }}</span></td>
+                <td><span [class]="cls.toLowerCase() + '-text'">{{ cls | statusLabel }}</span></td>
                 <td>{{ fmtPct(officialTestMetrics.per_class?.[cls]?.precision) }}</td>
                 <td>{{ fmtPct(officialTestMetrics.per_class?.[cls]?.recall) }}</td>
                 <td>{{ fmtPct(officialTestMetrics.per_class?.[cls]?.f1) }}</td>
@@ -782,26 +741,26 @@
             <thead>
               <tr>
                 <th>Aktual \ Prediksi</th>
-                <th class="positive-text">Positive</th>
-                <th class="negative-text">Negative</th>
-                <th class="neutral-text">Neutral</th>
+                <th class="positive-text">Positif</th>
+                <th class="negative-text">Negatif</th>
+                <th class="neutral-text">Netral</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <th class="positive-text">Positive</th>
+                <th class="positive-text">Positif</th>
                 <td [class.cm-correct]="true">{{ officialTestMetrics.confusion_matrix[0]?.[0] ?? '—' }}</td>
                 <td>{{ officialTestMetrics.confusion_matrix[0]?.[1] ?? '—' }}</td>
                 <td>{{ officialTestMetrics.confusion_matrix[0]?.[2] ?? '—' }}</td>
               </tr>
               <tr>
-                <th class="negative-text">Negative</th>
+                <th class="negative-text">Negatif</th>
                 <td>{{ officialTestMetrics.confusion_matrix[1]?.[0] ?? '—' }}</td>
                 <td [class.cm-correct]="true">{{ officialTestMetrics.confusion_matrix[1]?.[1] ?? '—' }}</td>
                 <td>{{ officialTestMetrics.confusion_matrix[1]?.[2] ?? '—' }}</td>
               </tr>
               <tr>
-                <th class="neutral-text">Neutral</th>
+                <th class="neutral-text">Netral</th>
                 <td>{{ officialTestMetrics.confusion_matrix[2]?.[0] ?? '—' }}</td>
                 <td>{{ officialTestMetrics.confusion_matrix[2]?.[1] ?? '—' }}</td>
                 <td [class.cm-correct]="true">{{ officialTestMetrics.confusion_matrix[2]?.[2] ?? '—' }}</td>
@@ -827,10 +786,10 @@
         <p>Metrik evaluasi resmi tidak tersedia. Jalankan ulang analisis untuk mendapatkan metrik dari held-out test set.</p>
       </div>
 
-      <!-- ─── Perbandingan Baseline vs ComplementNB (Bab 4) ──── -->
+      <!--  Perbandingan Baseline vs ComplementNB -->
       <div *ngIf="officialBaselineMetrics && officialTestMetrics" class="comparison-panel">
         <div class="comparison-panel-header">
-          <h3>📊 Perbandingan Sebelum vs Sesudah Penanganan Imbalance</h3>
+          <h3>Perbandingan Sebelum vs Sesudah Penanganan Imbalance</h3>
           <p class="comparison-subtitle">
             Keduanya dievaluasi pada <strong>test set yang sama (20%)</strong>.
           </p>
@@ -867,7 +826,7 @@
             </thead>
             <tbody>
               <tr *ngFor="let cls of ['Positive','Negative','Neutral']">
-                <td><span [class]="cls.toLowerCase() + '-text'">{{ cls }}</span></td>
+                <td><span [class]="cls.toLowerCase() + '-text'">{{ cls | statusLabel }}</span></td>
                 <td>{{ fmtPct(officialBaselineMetrics.per_class?.[cls]?.precision) }}</td>
                 <td [class.highlight-low]="(officialBaselineMetrics.per_class?.[cls]?.recall ?? 1) < 0.1">
                   {{ fmtPct(officialBaselineMetrics.per_class?.[cls]?.recall) }}
@@ -895,7 +854,7 @@
         <!-- Neutral recall delta -->
         <div class="neutral-recall-delta"
              *ngIf="officialBaselineMetrics.per_class?.['Neutral'] && officialTestMetrics.per_class?.['Neutral']">
-          <strong>Delta Neutral Recall:</strong>
+          <strong>Perubahan recall kelas netral:</strong>
           {{ fmtPct(officialBaselineMetrics.per_class['Neutral'].recall) }} →
           {{ fmtPct(officialTestMetrics.per_class['Neutral'].recall) }}
           <span [class.delta-pos]="(officialTestMetrics.per_class['Neutral'].recall - officialBaselineMetrics.per_class['Neutral'].recall) >= 0"
@@ -909,13 +868,13 @@
       <div class="results-actions">
         <button *ngIf="analysisIsInsetMode" class="btn-outline" (click)="backToThresholdAdjustment()"
                 title="Sesuaikan threshold dan jalankan ulang tanpa upload ulang">
-          🔄 Sesuaikan Threshold &amp; Analisis Ulang
+          Sesuaikan Threshold &amp; Analisis Ulang
         </button>
         <button class="btn-primary" (click)="viewAnalysisHistory()">
-          📜 Lihat Riwayat Analisis
+          Lihat Riwayat Analisis
         </button>
         <button class="btn-secondary" (click)="startNewAnalysis()">
-          🆕 Analisis Data Baru
+          Analisis Data Baru
         </button>
       </div>
     </div>

@@ -1,4 +1,4 @@
-const { initDatabase, getDb, closeDb } = require('../config/mysql-database');
+const { initDatabase, getDb, closeDb } = require('../../config/mysql-database');
 
 async function resetRawTwitterData() {
   try {

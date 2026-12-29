@@ -1,5 +1,5 @@
 const { getDb } = require('../config/mysql-database');
-const XLSX = require('xlsx');
+const { sendExcel } = require('../utils/excelResponse');
 
 /**
  * Get analysis history with pagination
@@ -54,12 +54,15 @@ async function getAnalysisHistoryHandler(req, res) {
         ? Math.round((analysis.processed_items / analysis.total_items) * 100)
         : 100;
 
+      // Analisis InSet disimpan sebagai 'library'; penandanya ada di JSON hasil.
+      const isInset = /"isInsetMode":\s*true/.test(analysis.results || '');
+
       return {
         id: analysis.id,
         user_id: analysis.user_id,
         session_id: analysis.session_id,
         analysis_name: analysis.session_name || 'Unnamed Analysis',
-        analysis_type: analysis.analysis_type || 'manual',
+        analysis_type: isInset ? 'inset' : (analysis.analysis_type || 'manual'),
         source_description: analysis.source_description || 'No description',
         total_items: analysis.total_items || 0,
         processed_items: analysis.processed_items || 0,
@@ -378,29 +381,16 @@ async function exportAnalysisExcelHandler(req, res) {
         : ''
     }));
 
-    const wb = XLSX.utils.book_new();
-    const ws = XLSX.utils.json_to_sheet(sheetData);
-
-    // Column widths
-    ws['!cols'] = [
-      { wch: 5 }, { wch: 60 }, { wch: 60 }, { wch: 12 },
-      { wch: 12 }, { wch: 20 }, { wch: 22 }, { wch: 22 }
-    ];
-
-    XLSX.utils.book_append_sheet(wb, ws, 'Hasil Analisis');
-
     const safeName = (analysis.session_name || 'analisis')
       .replace(/[^a-zA-Z0-9_\- ]/g, '')
       .replace(/\s+/g, '_')
       .substring(0, 50);
 
-    const filename = `${safeName}_${Date.now()}.xlsx`;
-    const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
-
-    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-    res.setHeader('Content-Length', buffer.length);
-    res.send(buffer);
+    sendExcel(res, sheetData, {
+      sheetName: 'Hasil Analisis',
+      filename: `${safeName}_${Date.now()}.xlsx`,
+      columnWidths: [5, 60, 60, 12, 12, 20, 22, 22]
+    });
 
   } catch (error) {
     console.error('Error in exportAnalysisExcelHandler:', error);

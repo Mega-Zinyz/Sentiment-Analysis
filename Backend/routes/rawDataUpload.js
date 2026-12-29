@@ -1,59 +1,39 @@
 const { getDb } = require('../config/mysql-database');
-const { processRawDataBatch, validateRawData } = require('../utils/rawDataProcessor');
+const { parseRawTwitterData } = require('../utils/rawDataProcessor');
+const { stripUrls, normalizeTweet, insertRawTweets } = require('../utils/rawTweets');
 const { v4: uuidv4 } = require('uuid');
 const multer = require('multer');
 const csv = require('csv-parser');
-const { Readable } = require('stream');
 const fs = require('fs');
 const path = require('path');
 const XLSX = require('xlsx');
 
 const uploadDir = path.join(__dirname, '../temp/uploads');
 
-// Configure multer for CSV file upload (store in temp directory)
-const upload = multer({
-  storage: multer.diskStorage({
-    destination: (req, file, cb) => {
-      if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
-      cb(null, uploadDir);
-    },
-    filename: (req, file, cb) => {
-      cb(null, `${Date.now()}_${file.originalname}`);
+function createFileUpload(extensions, mimeTypes, errorMessage) {
+  return multer({
+    storage: multer.diskStorage({
+      destination: (req, file, cb) => {
+        fs.mkdirSync(uploadDir, { recursive: true });
+        cb(null, uploadDir);
+      },
+      filename: (req, file, cb) => cb(null, `${Date.now()}_${path.basename(file.originalname)}`)
+    }),
+    limits: { fileSize: 50 * 1024 * 1024 },
+    fileFilter: (req, file, cb) => {
+      const accepted = mimeTypes.includes(file.mimetype) ||
+        extensions.includes(path.extname(file.originalname).toLowerCase());
+      cb(accepted ? null : new Error(errorMessage), accepted);
     }
-  }),
-  limits: { fileSize: 50 * 1024 * 1024 },
-  fileFilter: (req, file, cb) => {
-    if (file.mimetype === 'text/csv' || file.originalname.endsWith('.csv')) {
-      cb(null, true);
-    } else {
-      cb(new Error('Only CSV files are allowed'), false);
-    }
-  }
-});
+  });
+}
 
-// Configure multer for Excel file upload
-const uploadExcel = multer({
-  storage: multer.diskStorage({
-    destination: (req, file, cb) => {
-      if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
-      cb(null, uploadDir);
-    },
-    filename: (req, file, cb) => {
-      cb(null, `${Date.now()}_${file.originalname}`);
-    }
-  }),
-  limits: { fileSize: 50 * 1024 * 1024 },
-  fileFilter: (req, file, cb) => {
-    const isExcel = file.originalname.endsWith('.xlsx') || file.originalname.endsWith('.xls') ||
-      file.mimetype === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' ||
-      file.mimetype === 'application/vnd.ms-excel';
-    if (isExcel) {
-      cb(null, true);
-    } else {
-      cb(new Error('Only Excel files (.xlsx, .xls) are allowed'), false);
-    }
-  }
-});
+const upload = createFileUpload(['.csv'], ['text/csv'], 'Only CSV files are allowed');
+const uploadExcel = createFileUpload(
+  ['.xlsx', '.xls'],
+  ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.ms-excel'],
+  'Only Excel files (.xlsx, .xls) are allowed'
+);
 
 /**
  * Upload and process raw Twitter data
@@ -63,20 +43,6 @@ async function uploadRawDataHandler(req, res) {
   try {
     const userId = req.user.userId;
     const { rawDataArray, sessionName } = req.body;
-    
-    // Debug logging
-    console.log('📥 Upload request received:');
-    console.log('- User ID:', userId);
-    console.log('- Session Name:', sessionName);
-    console.log('- Request body size:', JSON.stringify(req.body).length, 'bytes');
-    console.log('- rawDataArray type:', typeof rawDataArray);
-    console.log('- rawDataArray is array:', Array.isArray(rawDataArray));
-    if (rawDataArray) {
-      console.log('- rawDataArray length:', rawDataArray.length);
-      console.log('- First few items:', rawDataArray.slice(0, 3));
-    } else {
-      console.log('- rawDataArray content:', rawDataArray);
-    }
     
     // Validate input
     if (!rawDataArray || !Array.isArray(rawDataArray)) {
@@ -150,7 +116,6 @@ async function uploadRawDataHandler(req, res) {
     const processingStartTime = Date.now();
     
     // Process all items in memory first (much faster)
-    const { parseRawTwitterData, cleanMessageText } = require('../utils/rawDataProcessor');
     const validItems = [];
     const sampleData = [];
     let validCount = 0;
@@ -193,7 +158,7 @@ async function uploadRawDataHandler(req, res) {
           const message = parseResult.message;
           
           // Fast text cleaning without heavy preprocessing
-          const cleanText = message ? message.replace(/https?:\/\/[^\s]+/g, '').replace(/\s+/g, ' ').trim() : '';
+          const cleanText = stripUrls(message);
           
           // Check if data is valid (has meaningful content)
           if (cleanText && cleanText.length >= 3) {
@@ -261,55 +226,9 @@ async function uploadRawDataHandler(req, res) {
     const processingTime = Date.now() - processingStartTime;
     console.log(`✅ Processing completed in ${processingTime}ms - ${validCount} valid items, ${invalidCount} invalid items`);
     
-    // Now do fast batch database insertion
     if (validItems.length > 0) {
-      console.log(`📊 Starting fast database insertion of ${validItems.length} items...`);
-      
-      const insertStartTime = Date.now();
-      
-      // Prepare optimized batch insert query
-      // Use larger chunks for faster insertion
-      const CHUNK_SIZE = 2000;
-      let totalInserted = 0;
-      
-      for (let i = 0; i < validItems.length; i += CHUNK_SIZE) {
-        const chunk = validItems.slice(i, i + CHUNK_SIZE);
-        
-        // Create optimized bulk insert query with placeholders
-        const placeholders = chunk.map(() => '(?, ?, ?, ?, ?, ?)').join(', ');
-        const insertQuery = `
-          INSERT INTO raw_twitter_data 
-          (user_id, session_id, raw_data, timestamp_extracted, username_extracted, clean_text) 
-          VALUES ${placeholders}
-        `;
-        
-        // Flatten the chunk array for the query parameters
-        const queryParams = chunk.flat();
-        
-        const chunkStartTime = Date.now();
-        const [result] = await db.execute(insertQuery, queryParams);
-        totalInserted += result.affectedRows;
-        
-        const chunkDuration = Date.now() - chunkStartTime;
-        if (i % (CHUNK_SIZE * 5) === 0) { // Log every 5 chunks
-          console.log(`📊 Inserted chunk ${Math.floor(i/CHUNK_SIZE) + 1}: ${chunk.length} items in ${chunkDuration}ms`);
-        }
-        
-        // Update progress
-        const progressData = global.uploadProgress.get(sessionId);
-        progressData.status = 'uploading';
-        
-        // Log chunk insertion progress
-        const chunkNumber = Math.floor(i / CHUNK_SIZE) + 1;
-        const totalChunks = Math.ceil(validItems.length / CHUNK_SIZE);
-        console.log(`📊 Database insertion: Chunk ${chunkNumber}/${totalChunks} - ${result.affectedRows} records inserted`);
-      }
-      
-      const insertTime = Date.now() - insertStartTime;
-      console.log(`✅ Database insertion completed in ${insertTime}ms - ${totalInserted} records inserted`);
-      console.log(`🚀 Total time: Processing(${processingTime}ms) + Database(${insertTime}ms) = ${processingTime + insertTime}ms`);
-      
-      validCount = totalInserted; // Use actual inserted count
+      global.uploadProgress.get(sessionId).status = 'uploading';
+      validCount = await insertRawTweets(db, validItems);
     }
     
     // Update data_sessions record to 'uploaded' status with processing details
@@ -764,7 +683,6 @@ async function processUploadedCsv(userId, sessionId, sessionName, filePath) {
     }
     
     // Process data - for CSV files, treat each row as plain text
-    const { parseRawTwitterData, cleanMessageText } = require('../utils/rawDataProcessor');
     const validItems = [];
     let validCount = 0;
     let invalidCount = 0;
@@ -810,11 +728,7 @@ async function processUploadedCsv(userId, sessionId, sessionName, filePath) {
           cleanText = parts[2].trim();
         }
         
-        // Clean text - remove URLs and extra whitespace
-        cleanText = cleanText
-          .replace(/https?:\/\/[^\s]+/g, '') // Remove URLs
-          .replace(/\s+/g, ' ') // Normalize whitespace
-          .trim();
+        cleanText = stripUrls(cleanText);
         
         if (i === 0) {
           console.log(`   [DEBUG] First item parsed: timestamp="${timestamp}", username="${username}", text="${cleanText.substring(0, 80)}..."`);
@@ -850,33 +764,7 @@ async function processUploadedCsv(userId, sessionId, sessionName, filePath) {
     const processingTime = ((Date.now() - processingStartTime) / 1000).toFixed(2);
     console.log(`✅ [${sessionId}] Processing complete in ${processingTime}s: ${validCount} valid, ${invalidCount} invalid`);
     
-    // Insert into database in batches
-    if (validItems.length > 0) {
-      console.log(`\n💾 [${sessionId}] Inserting ${validItems.length} records into database...`);
-      const CHUNK_SIZE = 100; // Reduced from 2000 to avoid max_allowed_packet error
-      let totalInserted = 0;
-      const dbStartTime = Date.now();
-      
-      for (let i = 0; i < validItems.length; i += CHUNK_SIZE) {
-        const chunk = validItems.slice(i, i + CHUNK_SIZE);
-        const placeholders = chunk.map(() => '(?, ?, ?, ?, ?, ?)').join(', ');
-        const insertQuery = `
-          INSERT INTO raw_twitter_data 
-          (user_id, session_id, raw_data, timestamp_extracted, username_extracted, clean_text) 
-          VALUES ${placeholders}
-        `;
-        
-        const queryParams = chunk.flat();
-        const [result] = await db.execute(insertQuery, queryParams);
-        totalInserted += result.affectedRows;
-        
-        const progress = Math.min(i + CHUNK_SIZE, validItems.length);
-        console.log(`   Inserted: ${progress}/${validItems.length} (${(progress / validItems.length * 100).toFixed(1)}%)`);
-      }
-      
-      const dbTime = ((Date.now() - dbStartTime) / 1000).toFixed(2);
-      console.log(`✅ [${sessionId}] Database insertion complete in ${dbTime}s: ${totalInserted} records`);
-    }
+    await insertRawTweets(db, validItems);
     
     // Update session status to 'uploaded'
     await db.execute(`
@@ -1157,22 +1045,12 @@ async function uploadExcelFileHandler(req, res) {
       [userId, sessionId, sessionName]
     );
 
-    // Clean and insert in chunks
-    const CHUNK_SIZE = 2000;
     const validItems = [];
     let invalidCount = 0;
 
     for (const row of rows) {
       const rawText = String(row[textCol] || '').trim();
-      const cleanText = rawText
-        .toLowerCase()
-        .replace(/https?:\/\/[^\s]+/g, '')
-        .replace(/@\w+/g, '')
-        .replace(/#(\w+)/g, '$1')
-        .replace(/\brt\b/g, '')
-        .replace(/\s+/g, ' ')
-        .trim();
-
+      const cleanText = normalizeTweet(rawText);
       if (cleanText.length < 3) { invalidCount++; continue; }
 
       const username = usernameCol ? String(row[usernameCol] || 'unknown') : 'unknown';
@@ -1193,16 +1071,7 @@ async function uploadExcelFileHandler(req, res) {
       });
     }
 
-    let totalInserted = 0;
-    for (let i = 0; i < validItems.length; i += CHUNK_SIZE) {
-      const chunk = validItems.slice(i, i + CHUNK_SIZE);
-      const placeholders = chunk.map(() => '(?, ?, ?, ?, ?, ?)').join(', ');
-      const [result] = await db.execute(
-        `INSERT INTO raw_twitter_data (user_id, session_id, raw_data, timestamp_extracted, username_extracted, clean_text) VALUES ${placeholders}`,
-        chunk.flat()
-      );
-      totalInserted += result.affectedRows;
-    }
+    const totalInserted = await insertRawTweets(db, validItems);
 
     await db.execute(
       `UPDATE data_sessions SET status = 'uploaded', total_items = ?, valid_items = ?, invalid_items = ?, completed_at = NOW() WHERE session_id = ? AND user_id = ?`,

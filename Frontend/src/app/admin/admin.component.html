@@ -1,14 +1,13 @@
 <div class="app-component" data-component="admin">
 <div class="admin-container">
   <div class="admin-header">
-    <h1>🛡️ Dasbor Admin</h1>
-    <button (click)="refresh()" class="refresh-btn">🔄 Refresh</button>
+    <h1>Dasbor Admin</h1>
+    <button (click)="refresh()" class="refresh-btn">Refresh</button>
   </div>
 
   <!-- System Stats -->
   <div class="stats-grid">
     <div class="stat-card">
-      <div class="stat-icon">👥</div>
       <div class="stat-content">
         <div class="stat-number">{{ systemStats.totalUsers }}</div>
         <div class="stat-label">Total Pengguna</div>
@@ -16,7 +15,6 @@
     </div>
 
     <div class="stat-card">
-      <div class="stat-icon">📊</div>
       <div class="stat-content">
         <div class="stat-number">{{ systemStats.totalAnalyses }}</div>
         <div class="stat-label">Total Analisis</div>
@@ -24,7 +22,6 @@
     </div>
 
     <div class="stat-card">
-      <div class="stat-icon">📁</div>
       <div class="stat-content">
         <div class="stat-number">{{ systemStats.totalWordLibraries || 0 }}</div>
         <div class="stat-label">Data Latih</div>
@@ -39,7 +36,7 @@
   <!-- User Management -->
   <div class="user-management">
     <div class="section-header">
-      <h2>👥 Kelola Pengguna</h2>
+      <h2>Kelola Pengguna</h2>
     </div>
 
     <!-- Filters -->
@@ -108,13 +105,13 @@
                 class="action-btn"
                 [class.activate]="!user.is_active"
                 [class.deactivate]="user.is_active">
-                {{ user.is_active ? '🚫 Nonaktifkan' : '✅ Aktifkan' }}
+                {{ user.is_active ? 'Nonaktifkan' : 'Aktifkan' }}
               </button>
 
               <button
                 (click)="deleteUser(user.id, user.username)"
                 class="action-btn delete">
-                🗑️ Hapus
+                Hapus
               </button>
             </td>
           </tr>
@@ -145,13 +142,13 @@
 
     <!-- Loading State -->
     <div *ngIf="loading" class="loading-state">
-      <div class="loading-spinner">⏳</div>
+      <div class="loading-spinner"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i></div>
       <p>Memuat pengguna...</p>
     </div>
 
     <!-- Empty State -->
     <div *ngIf="!loading && filteredUsers.length === 0" class="empty-state">
-      <div class="empty-icon">👤</div>
+      <div class="empty-icon"><i class="fa-solid fa-user" aria-hidden="true"></i></div>
       <p>Tidak ada pengguna ditemukan</p>
     </div>
 
@@ -159,7 +156,7 @@
     <div class="admin-utilities">
       <h3>Utilitas Admin</h3>
       <div class="utilities-list">
-        <a routerLink="/debug/logs" class="utility-link">📋 Lihat Log Tweet Gagal</a>
+        <a routerLink="/debug/logs" class="utility-link">Lihat Log Tweet Gagal</a>
       </div>
     </div>
   </div>

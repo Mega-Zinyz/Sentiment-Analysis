@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "",
   "main": "index.js",
-"scripts": {
+  "scripts": {
     "start": "node index.js",
     "dev": "nodemon index.js",
     "setup-db": "node scripts/setup/setup-database.js",
@@ -28,9 +28,6 @@
     "multer": "^2.0.2",
     "mysql2": "^3.15.3",
     "playwright": "^1.40.0",
-    "playwright-core": "^1.40.0",
-    "python-shell": "^5.0.0",
-    "redis": "^4.6.12",
     "socket.io": "^4.7.2",
     "uuid": "^13.0.0",
     "winston": "^3.11.0",
@@ -38,7 +35,7 @@
     "xlsx": "^0.18.5"
   },
   "devDependencies": {
-    "nodemon": "^3.1.10",
-    "newman": "^6.2.1"
+    "newman": "^6.2.1",
+    "nodemon": "^3.1.10"
   }
 }

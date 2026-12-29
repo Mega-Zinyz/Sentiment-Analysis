@@ -1,10 +1,5 @@
 const { getDb } = require('../config/mysql-database');
-const { spawnSync } = require('child_process');
-const path = require('path');
-const fs = require('fs');
-const os = require('os');
-const pythonPath = process.env.PYTHON_PATH || (os.platform() === 'win32' ? 'python' : 'python3');
-const pythonScript = path.join(__dirname, '..', 'python', 'sentiment_analysis_batch.py');
+const { runBatchAnalysis } = require('../utils/pythonRunner');
 
 /**
  * Get comprehensive analysis insights including charts, word clouds, and statistics
@@ -40,7 +35,7 @@ async function getAnalysisInsightsHandler(req, res) {
     const [rawDataResults] = await db.execute(`
       SELECT 
         clean_text, predicted_sentiment, prediction_confidence,
-        is_training_sample, raw_data
+        is_training_sample, sentiment_label, raw_data
       FROM raw_twitter_data 
       WHERE session_id = ?
       ORDER BY id
@@ -135,55 +130,21 @@ async function getAnalysisInsightsHandler(req, res) {
         }
 
         if (trainingDataForCompute.length >= 10) {
-          const ts = Date.now();
-          const tmpDir = os.tmpdir();
-          const trainFile = path.join(tmpDir, `otf_train_${analysisId}_${ts}.json`);
-          const predFile  = path.join(tmpDir, `otf_pred_${analysisId}_${ts}.json`);
-          const outFile   = path.join(tmpDir, `otf_out_${analysisId}_${ts}.json`);
+          const testSplit = 0.2;
+          const { testMetrics, trainingMetrics } = await runBatchAnalysis(trainingDataForCompute, { testSplit });
 
-          fs.writeFileSync(trainFile, JSON.stringify(trainingDataForCompute));
-          fs.writeFileSync(predFile, JSON.stringify([trainingDataForCompute[0].text]));
-
-          const result = spawnSync(pythonPath, [
-            pythonScript,
-            '--train-file', trainFile,
-            '--predict-file', predFile,
-            '--output-file', outFile,
-            '--test-split', '0.2'
-          ], { timeout: 60000, encoding: 'buffer', stdio: ['pipe', 'pipe', 'pipe'] });
-
-          if (result.status === 0 && fs.existsSync(outFile)) {
-            const computed = JSON.parse(fs.readFileSync(outFile, 'utf-8'));
-            const tm  = computed.test_metrics     || null;
-            const trm = computed.training_metrics || computed.metrics || null;
-
-            if (tm) {
-              modelMetrics = { ...tm,  source: 'test_set',     testSplit: 0.2 };
-            } else if (trm) {
-              modelMetrics = { ...trm, source: 'training_set' };
-            }
-
-            if (modelMetrics) {
-              // Cache back to DB so next load is instant
-              const updatedResults = JSON.stringify({
-                ...storedResultsObj,
-                testMetrics: tm  || null,
-                trainingMetrics: trm || null,
-                testSplit: 0.2
-              });
-              await db.execute(
-                `UPDATE analysis_history SET results = ? WHERE id = ? AND user_id = ?`,
-                [updatedResults, analysisId, userId]
-              );
-              console.log(`💾 [analysis #${analysisId}] On-the-fly metrics computed & cached (source=${modelMetrics.source})`);
-            }
-          } else {
-            const stderr = result.stderr ? result.stderr.toString('utf-8').substring(0, 300) : 'unknown';
-            console.error(`❌ [analysis #${analysisId}] On-the-fly Python failed: ${stderr}`);
+          if (testMetrics) {
+            modelMetrics = { ...testMetrics, source: 'test_set', testSplit };
+          } else if (trainingMetrics) {
+            modelMetrics = { ...trainingMetrics, source: 'training_set' };
           }
 
-          for (const f of [trainFile, predFile, outFile]) {
-            try { if (fs.existsSync(f)) fs.unlinkSync(f); } catch {}
+          if (modelMetrics) {
+            // Cache back to DB so next load is instant
+            await db.execute(
+              'UPDATE analysis_history SET results = ? WHERE id = ? AND user_id = ?',
+              [JSON.stringify({ ...storedResultsObj, testMetrics, trainingMetrics, testSplit }), analysisId, userId]
+            );
           }
         } else {
           console.log(`⚠️ [analysis #${analysisId}] Not enough training data (${trainingDataForCompute.length}) for on-the-fly metrics`);
@@ -328,14 +289,14 @@ function calculateTextLengthStats(rawData) {
 function generateSentimentPieChart(sentimentDistribution) {
   return {
     type: 'pie',
-    labels: ['Positive', 'Negative', 'Neutral'],
+    labels: ['Positif', 'Negatif', 'Netral'],
     datasets: [{
       data: [
         sentimentDistribution.positive,
         sentimentDistribution.negative,
         sentimentDistribution.neutral
       ],
-      backgroundColor: ['#4CAF50', '#F44336', '#FFC107'],
+      backgroundColor: ['#237a4b', '#b3372b', '#8a94a3'],
       borderWidth: 2
     }]
   };
@@ -360,8 +321,8 @@ function generateConfidenceHistogram(rawData) {
     datasets: [{
       label: 'Number of Predictions',
       data: bins,
-      backgroundColor: '#2196F3',
-      borderColor: '#1976D2',
+      backgroundColor: '#1f5182',
+      borderColor: '#1f5182',
       borderWidth: 1
     }]
   };
@@ -392,8 +353,8 @@ function generateTextLengthDistribution(rawData) {
     datasets: [{
       label: 'Number of Texts',
       data: bins,
-      backgroundColor: '#9C27B0',
-      borderColor: '#7B1FA2',
+      backgroundColor: '#7fa3c4',
+      borderColor: '#7fa3c4',
       borderWidth: 1
     }]
   };
@@ -428,24 +389,24 @@ function generateSentimentOverTime(rawData) {
     labels: batches.map(b => `Batch ${b.batch}`),
     datasets: [
       {
-        label: 'Positive',
+        label: 'Positif',
         data: batches.map(b => b.positive),
-        borderColor: '#4CAF50',
-        backgroundColor: 'rgba(76, 175, 80, 0.1)',
+        borderColor: '#237a4b',
+        backgroundColor: 'rgba(35, 122, 75, 0.1)',
         tension: 0.4
       },
       {
-        label: 'Negative', 
+        label: 'Negatif', 
         data: batches.map(b => b.negative),
-        borderColor: '#F44336',
-        backgroundColor: 'rgba(244, 67, 54, 0.1)',
+        borderColor: '#b3372b',
+        backgroundColor: 'rgba(179, 55, 43, 0.1)',
         tension: 0.4
       },
       {
-        label: 'Neutral',
+        label: 'Netral',
         data: batches.map(b => b.neutral),
-        borderColor: '#FFC107',
-        backgroundColor: 'rgba(255, 193, 7, 0.1)',
+        borderColor: '#8a94a3',
+        backgroundColor: 'rgba(138, 148, 163, 0.1)',
         tension: 0.4
       }
     ]
@@ -453,15 +414,20 @@ function generateSentimentOverTime(rawData) {
 }
 
 function generateTrainingVsPredictionChart(rawData) {
-  const training = rawData.filter(item => item.is_training_sample);
+  const flagged = rawData.filter(item => item.is_training_sample);
+  // Metode InSet melabeli semua baris tanpa menandai is_training_sample,
+  // jadi label InSet itulah data latihnya dan semua baris punya prediksi.
+  const usesLabels = flagged.length === 0;
+  const training = usesLabels ? rawData.filter(item => item.sentiment_label) : flagged;
   const predictions = rawData.filter(item => !item.is_training_sample);
   
   const trainingCounts = { positive: 0, negative: 0, neutral: 0 };
   const predictionCounts = { positive: 0, negative: 0, neutral: 0 };
   
   training.forEach(item => {
-    if (item.predicted_sentiment) {
-      const sentimentKey = item.predicted_sentiment.toLowerCase();
+    const label = usesLabels ? item.sentiment_label : item.predicted_sentiment;
+    if (label) {
+      const sentimentKey = label.toLowerCase();
       if (trainingCounts[sentimentKey] !== undefined) {
         trainingCounts[sentimentKey]++;
       }
@@ -479,20 +445,20 @@ function generateTrainingVsPredictionChart(rawData) {
   
   return {
     type: 'bar',
-    labels: ['Positive', 'Negative', 'Neutral'],
+    labels: ['Positif', 'Negatif', 'Netral'],
     datasets: [
       {
         label: 'Training Data',
         data: [trainingCounts.positive, trainingCounts.negative, trainingCounts.neutral],
-        backgroundColor: '#673AB7',
-        borderColor: '#512DA8',
+        backgroundColor: '#cbdceb',
+        borderColor: '#7fa3c4',
         borderWidth: 1
       },
       {
         label: 'Predictions',
         data: [predictionCounts.positive, predictionCounts.negative, predictionCounts.neutral],
-        backgroundColor: '#03A9F4',
-        borderColor: '#0288D1',
+        backgroundColor: '#1f5182',
+        borderColor: '#1f5182',
         borderWidth: 1
       }
     ]

@@ -1,4 +1,5 @@
 import { Component, OnInit, OnDestroy, ViewChild, ElementRef } from '@angular/core';
+import { StatusLabelPipe } from '../shared/status-label.pipe';
 import { ActivatedRoute, Router } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { Chart, ChartConfiguration, ChartData, ChartOptions, registerables } from 'chart.js';
@@ -59,7 +60,7 @@ interface WordCloudItem {
 @Component({
   selector: 'app-analysis-insights',
   standalone: true,
-  imports: [CommonModule, FormsModule, BaseChartDirective],
+  imports: [CommonModule, FormsModule, BaseChartDirective, StatusLabelPipe],
   template: `
     <div class="insights-container">
       <!-- Header -->
@@ -84,7 +85,7 @@ interface WordCloudItem {
             </span>
             <span class="meta-item" [class]="'status-' + insights.analysis.status">
               <i class="fas fa-circle"></i>
-              {{ insights.analysis.status }}
+              {{ insights.analysis.status | statusLabel }}
             </span>
           </div>
         </div>
@@ -112,42 +113,30 @@ interface WordCloudItem {
         <!-- Summary Cards -->
         <div class="summary-cards">
           <div class="summary-card positive">
-            <div class="card-icon">
-              <i class="fas fa-smile"></i>
-            </div>
             <div class="card-content">
               <h3>{{ insights.insights.statistics.sentiment_distribution.positive | number }}</h3>
-              <p>Positive</p>
+              <p>Positif</p>
               <small>{{ getPercentage(insights.insights.statistics.sentiment_distribution.positive, insights.analysis.total_items) }}%</small>
             </div>
           </div>
           
           <div class="summary-card negative">
-            <div class="card-icon">
-              <i class="fas fa-frown"></i>
-            </div>
             <div class="card-content">
               <h3>{{ insights.insights.statistics.sentiment_distribution.negative | number }}</h3>
-              <p>Negative</p>
+              <p>Negatif</p>
               <small>{{ getPercentage(insights.insights.statistics.sentiment_distribution.negative, insights.analysis.total_items) }}%</small>
             </div>
           </div>
           
           <div class="summary-card neutral">
-            <div class="card-icon">
-              <i class="fas fa-meh"></i>
-            </div>
             <div class="card-content">
               <h3>{{ insights.insights.statistics.sentiment_distribution.neutral | number }}</h3>
-              <p>Neutral</p>
+              <p>Netral</p>
               <small>{{ getPercentage(insights.insights.statistics.sentiment_distribution.neutral, insights.analysis.total_items) }}%</small>
             </div>
           </div>
           
           <div class="summary-card confidence">
-            <div class="card-icon">
-              <i class="fas fa-certificate"></i>
-            </div>
             <div class="card-content">
               <h3>{{ (insights.insights.statistics.confidence_stats?.mean * 100 || 0).toFixed(1) }}%</h3>
               <p>Rata-rata Kepercayaan</p>
@@ -177,7 +166,7 @@ interface WordCloudItem {
               <!-- Sentiment Distribution Pie Chart -->
               <div class="chart-card">
                 <div class="chart-header">
-                  <h3><i class="fas fa-chart-pie"></i> Distribusi Sentimen</h3>
+                  <h3>Distribusi Sentimen</h3>
                   <p>Ringkasan klasifikasi sentimen keseluruhan</p>
                 </div>
                 <div class="chart-container">
@@ -193,7 +182,7 @@ interface WordCloudItem {
               <!-- Confidence Histogram -->
               <div class="chart-card">
                 <div class="chart-header">
-                  <h3><i class="fas fa-chart-bar"></i> Distribusi Kepercayaan</h3>
+                  <h3>Distribusi Kepercayaan</h3>
                   <p>Distribusi skor kepercayaan model</p>
                 </div>
                 <div class="chart-container">
@@ -207,9 +196,9 @@ interface WordCloudItem {
               </div>
 
               <!-- Sentiment Over Time -->
-              <div class="chart-card wide">
+              <div class="chart-card wide" *ngIf="insights.insights.charts.sentiment_over_time?.labels?.length > 1">
                 <div class="chart-header">
-                  <h3><i class="fas fa-chart-line"></i> Tren Sentimen</h3>
+                  <h3>Tren Sentimen</h3>
                   <p>Pola sentimen di setiap batch data</p>
                 </div>
                 <div class="chart-container">
@@ -225,7 +214,7 @@ interface WordCloudItem {
               <!-- Text Length Distribution -->
               <div class="chart-card">
                 <div class="chart-header">
-                  <h3><i class="fas fa-text-width"></i> Distribusi Panjang Teks</h3>
+                  <h3>Distribusi Panjang Teks</h3>
                   <p>Distribusi panjang teks dalam karakter</p>
                 </div>
                 <div class="chart-container">
@@ -241,8 +230,8 @@ interface WordCloudItem {
               <!-- Training vs Prediction Comparison -->
               <div class="chart-card">
                 <div class="chart-header">
-                  <h3><i class="fas fa-balance-scale"></i> Training vs Prediksi</h3>
-                  <p>Perbandingan data training dan hasil prediksi</p>
+                  <h3>Training vs Prediksi</h3>
+                  <p>Label data latih (muda) dan hasil prediksi (tua)</p>
                 </div>
                 <div class="chart-container">
                   <canvas 
@@ -263,7 +252,7 @@ interface WordCloudItem {
             <!-- Word Cloud Simulation -->
             <div class="word-cloud-card">
               <div class="chart-header">
-                <h3><i class="fas fa-cloud"></i> Word Cloud</h3>
+                <h3>Word Cloud</h3>
                 <p>Kata paling sering muncul berdasarkan frekuensi</p>
                 <button class="btn-download-wc" (click)="downloadWordCloud()" title="Download sebagai PNG">
                   <i class="fas fa-download"></i> Download PNG
@@ -288,7 +277,7 @@ interface WordCloudItem {
               <!-- Top Words Overall -->
               <div class="word-table-card">
                 <div class="chart-header">
-                  <h3><i class="fas fa-list-ol"></i> Kata Teratas</h3>
+                  <h3>Kata Teratas</h3>
                   <p>Kata yang paling sering digunakan</p>
                 </div>
                 <div class="word-table">
@@ -317,7 +306,7 @@ interface WordCloudItem {
               <!-- Sentiment Keywords -->
               <div class="sentiment-keywords">
                 <div class="sentiment-keyword-card positive">
-                  <h4><i class="fas fa-smile"></i> Kata Kunci Positif</h4>
+                  <h4>Kata Kunci Positif</h4>
                   <div class="keyword-list">
                     <span 
                       *ngFor="let word of insights.insights.word_analysis.sentiment_keywords.positive.slice(0, 15)" 
@@ -328,7 +317,7 @@ interface WordCloudItem {
                 </div>
                 
                 <div class="sentiment-keyword-card negative">
-                  <h4><i class="fas fa-frown"></i> Kata Kunci Negatif</h4>
+                  <h4>Kata Kunci Negatif</h4>
                   <div class="keyword-list">
                     <span 
                       *ngFor="let word of insights.insights.word_analysis.sentiment_keywords.negative.slice(0, 15)" 
@@ -339,7 +328,7 @@ interface WordCloudItem {
                 </div>
                 
                 <div class="sentiment-keyword-card neutral">
-                  <h4><i class="fas fa-meh"></i> Kata Kunci Netral</h4>
+                  <h4>Kata Kunci Netral</h4>
                   <div class="keyword-list">
                     <span 
                       *ngFor="let word of insights.insights.word_analysis.sentiment_keywords.neutral.slice(0, 15)" 
@@ -360,7 +349,7 @@ interface WordCloudItem {
               <!-- Basic Statistics -->
               <div class="stats-card">
                 <div class="chart-header">
-                  <h3><i class="fas fa-calculator"></i> Statistik Dasar</h3>
+                  <h3>Statistik Dasar</h3>
                   <p>Metrik analisis utama</p>
                 </div>
                 <div class="stats-table">
@@ -386,7 +375,7 @@ interface WordCloudItem {
               <!-- Confidence Statistics -->
               <div class="stats-card" *ngIf="insights.insights.statistics.confidence_stats?.mean">
                 <div class="chart-header">
-                  <h3><i class="fas fa-certificate"></i> Statistik Kepercayaan</h3>
+                  <h3>Statistik Kepercayaan</h3>
                   <p>Analisis kepercayaan prediksi model</p>
                 </div>
                 <div class="stats-table">
@@ -412,7 +401,7 @@ interface WordCloudItem {
               <!-- Text Complexity -->
               <div class="stats-card">
                 <div class="chart-header">
-                  <h3><i class="fas fa-font"></i> Kompleksitas Teks</h3>
+                  <h3>Kompleksitas Teks</h3>
                   <p>Analisis karakteristik teks</p>
                 </div>
                 <div class="stats-table">
@@ -434,7 +423,7 @@ interface WordCloudItem {
               <!-- Prediction Quality -->
               <div class="stats-card" *ngIf="insights.insights.advanced_insights.prediction_quality?.high_confidence_predictions">
                 <div class="chart-header">
-                  <h3><i class="fas fa-quality"></i> Kualitas Prediksi</h3>
+                  <h3>Kualitas Prediksi</h3>
                   <p>Penilaian kualitas prediksi model</p>
                 </div>
                 <div class="prediction-quality">
@@ -512,8 +501,8 @@ interface WordCloudItem {
                   <div class="val-progress-info">
                     <h3>
                       <i class="fas fa-tasks"></i> Validasi Eksternal
-                      <span class="val-badge" *ngIf="validationProgress.isComplete">✅ Selesai</span>
-                      <span class="val-badge in-progress" *ngIf="!validationProgress.isComplete">⏳ Berlangsung</span>
+                      <span class="val-badge" *ngIf="validationProgress.isComplete">Selesai</span>
+                      <span class="val-badge in-progress" *ngIf="!validationProgress.isComplete">Berlangsung</span>
                     </h3>
                     <p>{{ validationProgress.labeled }}/{{ validationProgress.total }} tweet dilabeli</p>
                   </div>
@@ -615,17 +604,17 @@ interface WordCloudItem {
                     </thead>
                     <tbody>
                       <tr *ngIf="validationMetrics.class_metrics?.positive as c">
-                        <td><span class="cls-badge pos">Positive</span></td>
+                        <td><span class="cls-badge pos">Positif</span></td>
                         <td>{{ fmt2(c.precision) }}</td><td>{{ fmt2(c.recall) }}</td>
                         <td>{{ fmt2(c['f1-score']) }}</td><td>{{ c.support }}</td>
                       </tr>
                       <tr *ngIf="validationMetrics.class_metrics?.negative as c">
-                        <td><span class="cls-badge neg">Negative</span></td>
+                        <td><span class="cls-badge neg">Negatif</span></td>
                         <td>{{ fmt2(c.precision) }}</td><td>{{ fmt2(c.recall) }}</td>
                         <td>{{ fmt2(c['f1-score']) }}</td><td>{{ c.support }}</td>
                       </tr>
                       <tr *ngIf="validationMetrics.class_metrics?.neutral as c">
-                        <td><span class="cls-badge neu">Neutral</span></td>
+                        <td><span class="cls-badge neu">Netral</span></td>
                         <td>{{ fmt2(c.precision) }}</td><td>{{ fmt2(c.recall) }}</td>
                         <td>{{ fmt2(c['f1-score']) }}</td><td>{{ c.support }}</td>
                       </tr>
@@ -644,26 +633,26 @@ interface WordCloudItem {
                       <thead>
                         <tr>
                           <th class="cm-corner">Aktual \ Prediksi</th>
-                          <th class="cm-pred pos">Positive</th>
-                          <th class="cm-pred neg">Negative</th>
-                          <th class="cm-pred neu">Neutral</th>
+                          <th class="cm-pred pos">Positif</th>
+                          <th class="cm-pred neg">Negatif</th>
+                          <th class="cm-pred neu">Netral</th>
                         </tr>
                       </thead>
                       <tbody>
                         <tr>
-                          <td class="cm-actual pos">Positive</td>
+                          <td class="cm-actual pos">Positif</td>
                           <td class="cm-cell" [class.cm-correct]="getConfusionCell(validationMetrics.confusion_matrix,'Positive','Positive') > 0">{{ getConfusionCell(validationMetrics.confusion_matrix,'Positive','Positive') }}</td>
                           <td class="cm-cell" [class.cm-wrong]="getConfusionCell(validationMetrics.confusion_matrix,'Positive','Negative') > 0">{{ getConfusionCell(validationMetrics.confusion_matrix,'Positive','Negative') }}</td>
                           <td class="cm-cell" [class.cm-wrong]="getConfusionCell(validationMetrics.confusion_matrix,'Positive','Neutral') > 0">{{ getConfusionCell(validationMetrics.confusion_matrix,'Positive','Neutral') }}</td>
                         </tr>
                         <tr>
-                          <td class="cm-actual neg">Negative</td>
+                          <td class="cm-actual neg">Negatif</td>
                           <td class="cm-cell" [class.cm-wrong]="getConfusionCell(validationMetrics.confusion_matrix,'Negative','Positive') > 0">{{ getConfusionCell(validationMetrics.confusion_matrix,'Negative','Positive') }}</td>
                           <td class="cm-cell" [class.cm-correct]="getConfusionCell(validationMetrics.confusion_matrix,'Negative','Negative') > 0">{{ getConfusionCell(validationMetrics.confusion_matrix,'Negative','Negative') }}</td>
                           <td class="cm-cell" [class.cm-wrong]="getConfusionCell(validationMetrics.confusion_matrix,'Negative','Neutral') > 0">{{ getConfusionCell(validationMetrics.confusion_matrix,'Negative','Neutral') }}</td>
                         </tr>
                         <tr>
-                          <td class="cm-actual neu">Neutral</td>
+                          <td class="cm-actual neu">Netral</td>
                           <td class="cm-cell" [class.cm-wrong]="getConfusionCell(validationMetrics.confusion_matrix,'Neutral','Positive') > 0">{{ getConfusionCell(validationMetrics.confusion_matrix,'Neutral','Positive') }}</td>
                           <td class="cm-cell" [class.cm-wrong]="getConfusionCell(validationMetrics.confusion_matrix,'Neutral','Negative') > 0">{{ getConfusionCell(validationMetrics.confusion_matrix,'Neutral','Negative') }}</td>
                           <td class="cm-cell" [class.cm-correct]="getConfusionCell(validationMetrics.confusion_matrix,'Neutral','Neutral') > 0">{{ getConfusionCell(validationMetrics.confusion_matrix,'Neutral','Neutral') }}</td>
@@ -707,7 +696,7 @@ interface WordCloudItem {
               <!-- Bigrams -->
               <div class="ngram-card">
                 <div class="chart-header">
-                  <h3><i class="fas fa-link"></i> Bigram Paling Umum</h3>
+                  <h3>Bigram Paling Umum</h3>
                   <p>Pasangan dua kata yang sering muncul bersamaan</p>
                 </div>
                 <div class="ngram-list">
@@ -723,7 +712,7 @@ interface WordCloudItem {
               <!-- Trigrams -->
               <div class="ngram-card">
                 <div class="chart-header">
-                  <h3><i class="fas fa-sitemap"></i> Trigram Paling Umum</h3>
+                  <h3>Trigram Paling Umum</h3>
                   <p>Rangkaian tiga kata yang sering muncul bersamaan</p>
                 </div>
                 <div class="ngram-list">
@@ -982,7 +971,7 @@ export class AnalysisInsightsComponent implements OnInit, OnDestroy {
   }
 
   formatDate(dateString: string): string {
-    return new Date(dateString).toLocaleString();
+    return new Date(dateString).toLocaleString('id-ID');
   }
 
   formatDuration(ms: number): string {
@@ -1005,8 +994,8 @@ export class AnalysisInsightsComponent implements OnInit, OnDestroy {
     if (!this.insights?.insights?.word_analysis?.word_cloud_data) return;
     
     const colors = [
-      '#3498db', '#e74c3c', '#2ecc71', '#f39c12', '#9b59b6',
-      '#1abc9c', '#34495e', '#e67e22', '#95a5a6', '#16a085'
+      '#1f5182', '#b3372b', '#237a4b', '#94660c', '#1f5182',
+      '#237a4b', '#364152', '#94660c', '#8a94a3', '#237a4b'
     ];
     
     this.wordCloudData = this.insights.insights.word_analysis.word_cloud_data.map((word: any, index: number) => ({
@@ -1014,14 +1003,6 @@ export class AnalysisInsightsComponent implements OnInit, OnDestroy {
       size: word.size,
       color: colors[index % colors.length]
     }));
-  }
-
-  getRandomColor(): string {
-    const colors = [
-      '#3498db', '#e74c3c', '#2ecc71', '#f39c12', '#9b59b6',
-      '#1abc9c', '#34495e', '#e67e22', '#95a5a6', '#16a085'
-    ];
-    return colors[Math.floor(Math.random() * colors.length)];
   }
 
   downloadWordCloud() {

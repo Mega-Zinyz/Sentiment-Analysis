@@ -81,6 +81,18 @@ export class AuthService {
     );
   }
 
+  /** Membuat akun demo sementara dan langsung masuk. */
+  startDemo(): Observable<AuthResponse> {
+    return this.http.post<AuthResponse>(`${this.apiUrl}/api/auth/demo`, {}).pipe(
+      map(response => {
+        localStorage.setItem('currentUser', JSON.stringify(response.user));
+        localStorage.setItem('token', response.token);
+        this.currentUserSubject.next(response.user);
+        return response;
+      })
+    );
+  }
+
   logout(): Observable<any> {
     const token = this.getToken();
     
@@ -113,10 +125,6 @@ export class AuthService {
     );
   }
 
-  getProfile(): Observable<{ user: User }> {
-    return this.http.get<{ user: User }>(`${this.apiUrl}/api/auth/profile`);
-  }
-
   getToken(): string | null {
     return localStorage.getItem('token');
   }
@@ -137,13 +145,6 @@ export class AuthService {
       return payload.exp < currentTime;
     } catch {
       return true;
-    }
-  }
-
-  // Auto logout if token is expired
-  checkTokenExpiration(): void {
-    if (this.isTokenExpired()) {
-      this.logout().subscribe();
     }
   }
 }

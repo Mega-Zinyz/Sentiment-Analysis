@@ -121,21 +121,21 @@
           </thead>
           <tbody>
             <tr *ngIf="latestMetrics.classification_report.positive as c">
-              <td><span class="cls-pill pos"><i class="fas fa-smile"></i> Positive</span></td>
+              <td><span class="cls-pill pos"><i class="fas fa-smile"></i> Positif</span></td>
               <td><span class="metric-val">{{ fmt6(c.precision) }}</span></td>
               <td><span class="metric-val">{{ fmt6(c.recall) }}</span></td>
               <td><span class="metric-val f1">{{ fmt6(c['f1-score']) }}</span></td>
               <td><span class="support-val">{{ c.support }}</span></td>
             </tr>
             <tr *ngIf="latestMetrics.classification_report.negative as c">
-              <td><span class="cls-pill neg"><i class="fas fa-frown"></i> Negative</span></td>
+              <td><span class="cls-pill neg"><i class="fas fa-frown"></i> Negatif</span></td>
               <td><span class="metric-val">{{ fmt6(c.precision) }}</span></td>
               <td><span class="metric-val">{{ fmt6(c.recall) }}</span></td>
               <td><span class="metric-val f1">{{ fmt6(c['f1-score']) }}</span></td>
               <td><span class="support-val">{{ c.support }}</span></td>
             </tr>
             <tr *ngIf="latestMetrics.classification_report.neutral as c">
-              <td><span class="cls-pill neu"><i class="fas fa-meh"></i> Neutral</span></td>
+              <td><span class="cls-pill neu"><i class="fas fa-meh"></i> Netral</span></td>
               <td><span class="metric-val">{{ fmt6(c.precision) }}</span></td>
               <td><span class="metric-val">{{ fmt6(c.recall) }}</span></td>
               <td><span class="metric-val f1">{{ fmt6(c['f1-score']) }}</span></td>
@@ -167,7 +167,7 @@
           <tbody>
             <ng-container *ngIf="getPerClass('Positive') as c">
               <tr>
-                <td><span class="cls-pill pos"><i class="fas fa-smile"></i> Positive</span></td>
+                <td><span class="cls-pill pos"><i class="fas fa-smile"></i> Positif</span></td>
                 <td><span class="metric-val">{{ fmt6(c.precision) }}</span></td>
                 <td><span class="metric-val">{{ fmt6(c.recall) }}</span></td>
                 <td><span class="metric-val f1">{{ fmt6(c.f1) }}</span></td>
@@ -176,7 +176,7 @@
             </ng-container>
             <ng-container *ngIf="getPerClass('Negative') as c">
               <tr>
-                <td><span class="cls-pill neg"><i class="fas fa-frown"></i> Negative</span></td>
+                <td><span class="cls-pill neg"><i class="fas fa-frown"></i> Negatif</span></td>
                 <td><span class="metric-val">{{ fmt6(c.precision) }}</span></td>
                 <td><span class="metric-val">{{ fmt6(c.recall) }}</span></td>
                 <td><span class="metric-val f1">{{ fmt6(c.f1) }}</span></td>
@@ -185,7 +185,7 @@
             </ng-container>
             <ng-container *ngIf="getPerClass('Neutral') as c">
               <tr>
-                <td><span class="cls-pill neu"><i class="fas fa-meh"></i> Neutral</span></td>
+                <td><span class="cls-pill neu"><i class="fas fa-meh"></i> Netral</span></td>
                 <td><span class="metric-val">{{ fmt6(c.precision) }}</span></td>
                 <td><span class="metric-val">{{ fmt6(c.recall) }}</span></td>
                 <td><span class="metric-val f1">{{ fmt6(c.f1) }}</span></td>
@@ -242,7 +242,7 @@
         </div>
         <div class="library-actions">
           <button (click)="deleteLibrary()" class="btn-danger" *ngIf="!selectedLibrary.is_default">
-            🗑️ Hapus Data Latih
+            Hapus Data Latih
           </button>
         </div>
       </div>
@@ -261,9 +261,9 @@
           rows="2"
         ></textarea>
         <select [(ngModel)]="newSampleSentiment" class="sentiment-select">
-          <option value="positive">Positive</option>
-          <option value="negative">Negative</option>
-          <option value="neutral">Neutral</option>
+          <option value="positive">Positif</option>
+          <option value="negative">Negatif</option>
+          <option value="neutral">Netral</option>
         </select>
         <button (click)="addSample()" [disabled]="!newSampleText.trim()" class="btn-primary">
           Tambah Sampel
@@ -273,7 +273,7 @@
       <!-- CSV Import for Samples -->
       <div class="csv-import-section">
         <label class="file-upload-btn">
-          📁 Import CSV
+          Import CSV
           <input type="file" accept=".csv" (change)="onSampleCsvFileSelected($event)" hidden>
         </label>
         <span class="csv-hint">Format CSV: tweet_text,sentiment (positive/negative/neutral)</span>
@@ -284,7 +284,7 @@
     <div *ngIf="selectedSamples.size > 0" class="bulk-actions">
       <span class="selection-count">{{ selectedSamples.size }} sampel dipilih</span>
       <button (click)="deleteSelectedSamples()" class="btn-bulk-delete">
-        🗑️ Hapus Terpilih
+        Hapus Terpilih
       </button>
       <button (click)="clearSampleSelection()" class="btn-bulk-clear">
         Batalkan Pilihan
@@ -301,17 +301,17 @@
       <button (click)="setSampleFilter('positive')"
               [class.active]="sampleSentimentFilter === 'positive'"
               class="filter-tab positive">
-        😊 Positive <span class="filter-count">{{ samples.positive.length }}</span>
+        Positif <span class="filter-count">{{ samples.positive.length }}</span>
       </button>
       <button (click)="setSampleFilter('negative')"
               [class.active]="sampleSentimentFilter === 'negative'"
               class="filter-tab negative">
-        😠 Negative <span class="filter-count">{{ samples.negative.length }}</span>
+        Negatif <span class="filter-count">{{ samples.negative.length }}</span>
       </button>
       <button (click)="setSampleFilter('neutral')"
               [class.active]="sampleSentimentFilter === 'neutral'"
               class="filter-tab neutral">
-        😐 Neutral <span class="filter-count">{{ samples.neutral.length }}</span>
+        Netral <span class="filter-count">{{ samples.neutral.length }}</span>
       </button>
     </div>
 
@@ -351,9 +351,9 @@
               <td>{{ sample.tweet_text }}</td>
               <td>
                 <span class="sentiment-badge" [ngClass]="sample.sentiment">
-                  <span *ngIf="sample.sentiment === 'positive'">😊 Positive</span>
-                  <span *ngIf="sample.sentiment === 'negative'">😠 Negative</span>
-                  <span *ngIf="sample.sentiment === 'neutral'">😐 Neutral</span>
+                  <span *ngIf="sample.sentiment === 'positive'">Positif</span>
+                  <span *ngIf="sample.sentiment === 'negative'">Negatif</span>
+                  <span *ngIf="sample.sentiment === 'neutral'">Netral</span>
                 </span>
               </td>
               <td>
@@ -373,9 +373,9 @@
               </td>
               <td>
                 <select [(ngModel)]="editSampleSentiment" class="edit-select">
-                  <option value="positive">😊 Positive</option>
-                  <option value="negative">😠 Negative</option>
-                  <option value="neutral">😐 Neutral</option>
+                  <option value="positive">Positif</option>
+                  <option value="negative">Negatif</option>
+                  <option value="neutral">Netral</option>
                 </select>
               </td>
               <td>
@@ -433,18 +433,15 @@
     <!-- Summary Stats -->
     <div class="samples-summary">
       <div class="stat positive">
-        <span class="stat-icon">😊</span>
-        <span class="stat-label">Positive:</span>
+        <span class="stat-label">Positif:</span>
         <span class="stat-value">{{ samples.positive.length }}</span>
       </div>
       <div class="stat negative">
-        <span class="stat-icon">😠</span>
-        <span class="stat-label">Negative:</span>
+        <span class="stat-label">Negatif:</span>
         <span class="stat-value">{{ samples.negative.length }}</span>
       </div>
       <div class="stat neutral">
-        <span class="stat-icon">😐</span>
-        <span class="stat-label">Neutral:</span>
+        <span class="stat-label">Netral:</span>
         <span class="stat-value">{{ samples.neutral.length }}</span>
       </div>
       <div class="stat total">
@@ -467,9 +464,9 @@
           rows="3"
         ></textarea>
         <select [(ngModel)]="newWordSentiment" class="sentiment-select">
-          <option value="positive">Positive</option>
-          <option value="negative">Negative</option>
-          <option value="neutral">Neutral</option>
+          <option value="positive">Positif</option>
+          <option value="negative">Negatif</option>
+          <option value="neutral">Netral</option>
         </select>
         <button (click)="addWords()" [disabled]="!newWords.trim()" class="btn-primary">
           Tambah Kata
@@ -480,7 +477,7 @@
       <div class="csv-import-section">
         <label class="file-upload-btn">
           <input type="file" #csvFileInput (change)="onCsvFileSelected($event)" accept=".csv" hidden>
-          📁 Import CSV
+          Import CSV
         </label>
         <span class="csv-hint">Format CSV: kata,sentimen (positive/negative/neutral)</span>
       </div>
@@ -490,7 +487,7 @@
     <div *ngIf="selectedWords.size > 0" class="bulk-actions">
       <span class="selection-count">{{ selectedWords.size }} kata dipilih</span>
       <button (click)="deleteSelectedWords()" class="btn-bulk-delete">
-        🗑️ Hapus Terpilih
+        Hapus Terpilih
       </button>
       <button (click)="clearWordSelection()" class="btn-bulk-clear">
         Batalkan Pilihan
@@ -531,9 +528,9 @@
               <td>{{ word.word }}</td>
               <td>
                 <span class="sentiment-badge" [ngClass]="word.sentiment">
-                  <span *ngIf="word.sentiment === 'positive'">😊 Positive</span>
-                  <span *ngIf="word.sentiment === 'negative'">😠 Negative</span>
-                  <span *ngIf="word.sentiment === 'neutral'">😐 Neutral</span>
+                  <span *ngIf="word.sentiment === 'positive'">Positif</span>
+                  <span *ngIf="word.sentiment === 'negative'">Negatif</span>
+                  <span *ngIf="word.sentiment === 'neutral'">Netral</span>
                 </span>
               </td>
               <td>
@@ -553,9 +550,9 @@
               </td>
               <td>
                 <select [(ngModel)]="editWordSentiment" class="edit-select">
-                  <option value="positive">😊 Positive</option>
-                  <option value="negative">😠 Negative</option>
-                  <option value="neutral">😐 Neutral</option>
+                  <option value="positive">Positif</option>
+                  <option value="negative">Negatif</option>
+                  <option value="neutral">Netral</option>
                 </select>
               </td>
               <td>
@@ -588,18 +585,15 @@
     <!-- Summary Stats -->
     <div class="words-summary">
       <div class="stat positive">
-        <span class="stat-icon">😊</span>
-        <span class="stat-label">Positive:</span>
+        <span class="stat-label">Positif:</span>
         <span class="stat-value">{{ words.positive.length }}</span>
       </div>
       <div class="stat negative">
-        <span class="stat-icon">😠</span>
-        <span class="stat-label">Negative:</span>
+        <span class="stat-label">Negatif:</span>
         <span class="stat-value">{{ words.negative.length }}</span>
       </div>
       <div class="stat neutral">
-        <span class="stat-icon">😐</span>
-        <span class="stat-label">Neutral:</span>
+        <span class="stat-label">Netral:</span>
         <span class="stat-value">{{ words.neutral.length }}</span>
       </div>
       <div class="stat total">

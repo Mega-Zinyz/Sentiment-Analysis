@@ -1,12 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { getDb } = require('../config/mysql-database');
-const { spawnSync } = require('child_process');
-const path = require('path');
-const fs = require('fs');
-const os = require('os');
-const pythonPath = process.env.PYTHON_PATH || (os.platform() === 'win32' ? 'python' : 'python3');
-const pythonScript = path.join(__dirname, '..', 'python', 'sentiment_analysis_batch.py');
+const { runBatchAnalysis } = require('../utils/pythonRunner');
 
 const MIN_SAMPLES_PER_CLASS = 5; // minimum per class to do evaluation
 
@@ -101,9 +96,6 @@ router.post('/:id/compute-metrics', async (req, res) => {
   const db = getDb();
   const userId = req.user.userId;
   const libraryId = req.params.id;
-  let trainFile = null;
-  let predictFile = null;
-  let outputFile = null;
 
   try {
     // Verify ownership
@@ -137,53 +129,14 @@ router.post('/:id/compute-metrics', async (req, res) => {
       label: s.sentiment.charAt(0).toUpperCase() + s.sentiment.slice(1)
     }));
 
-    // Write temp files
-    const ts = Date.now();
-    const tmpDir = os.tmpdir();
-    trainFile   = path.join(tmpDir, `lib_train_${libraryId}_${ts}.json`);
-    predictFile = path.join(tmpDir, `lib_predict_${libraryId}_${ts}.json`);
-    outputFile  = path.join(tmpDir, `lib_output_${libraryId}_${ts}.json`);
-
-    fs.writeFileSync(trainFile,   JSON.stringify(trainingData));
-    fs.writeFileSync(predictFile, JSON.stringify([]));  // no predictions needed
-
-    const cleanEnv = {};
-    for (const [k, v] of Object.entries(process.env)) {
-      if (typeof v === 'string') cleanEnv[k] = v.replace(/[\u{1F300}-\u{1F9FF}]/gu, '').replace(/[^\x00-\x7F]/g, '');
-      else cleanEnv[k] = v;
-    }
-
-    const result = spawnSync(pythonPath, [
-      pythonScript,
-      '--train-file', trainFile,
-      '--predict-file', predictFile,
-      '--output-file', outputFile,
-      '--test-split', '0.2'
-    ], {
-      timeout: 60000,
-      maxBuffer: 5 * 1024 * 1024,
-      env: { ...cleanEnv, PYTHONIOENCODING: 'utf-8', PYTHONUNBUFFERED: '1' }
-    });
-
-    if (result.status !== 0) {
-      const errMsg = result.stderr?.toString() || 'Python process failed';
-      console.error('compute-metrics python error:', errMsg);
-      return res.status(500).json({ error: 'Failed to compute metrics', details: errMsg.slice(0, 300) });
-    }
-
-    if (!fs.existsSync(outputFile)) {
-      return res.status(500).json({ error: 'No output from Python script' });
-    }
-
-    const output = JSON.parse(fs.readFileSync(outputFile, 'utf-8'));
-    const tm = output.test_metrics;
-    const trm = output.training_metrics;
+    const testSplit = 0.2;
+    const { testMetrics, trainingMetrics } = await runBatchAnalysis(trainingData, { testSplit });
 
     let metrics = null;
-    if (tm) {
-      metrics = { ...tm, source: 'test_set', testSplit: output.test_split };
-    } else if (trm) {
-      metrics = { ...trm, source: 'training_set' };
+    if (testMetrics) {
+      metrics = { ...testMetrics, source: 'test_set', testSplit };
+    } else if (trainingMetrics) {
+      metrics = { ...trainingMetrics, source: 'training_set' };
     }
 
     res.json({ success: true, metrics, total_samples: samples.length, distribution: counts });
@@ -191,10 +144,6 @@ router.post('/:id/compute-metrics', async (req, res) => {
   } catch (error) {
     console.error('Error in compute-metrics:', error);
     res.status(500).json({ error: 'Failed to compute metrics', details: error.message });
-  } finally {
-    for (const f of [trainFile, predictFile, outputFile]) {
-      try { if (f && fs.existsSync(f)) fs.unlinkSync(f); } catch {}
-    }
   }
 });
 
@@ -287,9 +236,9 @@ router.post('/:id/samples', async (req, res) => {
     }
     
     const [result] = await db.execute(`
-      INSERT INTO word_library_samples (library_id, tweet_text, sentiment)
-      VALUES (?, ?, ?)
-    `, [libraryId, tweetText, sentiment]);
+      INSERT INTO word_library_samples (library_id, user_id, tweet_text, sentiment)
+      VALUES (?, ?, ?, ?)
+    `, [libraryId, userId, tweetText, sentiment]);
     
     res.json({ success: true, sampleId: result.insertId });
   } catch (error) {
@@ -385,193 +334,82 @@ router.delete('/:id', async (req, res) => {
   }
 });
 
-// Import labeled tweets from raw_twitter_data as samples
-router.post('/:id/import-labeled-tweets', async (req, res) => {
+const IMPORT_CHUNK_SIZE = 500;
+
+/** INSERT banyak baris sekaligus. Mengembalikan jumlah baris yang benar-benar tersimpan. */
+async function bulkInsert(db, sql, rows) {
+  let inserted = 0;
+  for (let i = 0; i < rows.length; i += IMPORT_CHUNK_SIZE) {
+    const [result] = await db.query(sql, [rows.slice(i, i + IMPORT_CHUNK_SIZE)]);
+    inserted += result.affectedRows;
+  }
+  return inserted;
+}
+
+/** Salin tweet dari sesi milik pengguna ke kamus, sebagai sampel sekaligus daftar kata. */
+const importTweetsHandler = ({ labeledOnly }) => async (req, res) => {
   try {
     const db = getDb();
-    const userId = req.user.userId;
+    const { userId } = req.user;
     const libraryId = req.params.id;
     const { sessionId } = req.body;
-    
+
     if (!sessionId) {
       return res.status(400).json({ error: 'Session ID is required' });
     }
-    
-    // Verify library exists and belongs to user
-    const [libraries] = await db.execute(`
-      SELECT id FROM word_libraries WHERE id = ? AND user_id = ?
-    `, [libraryId, userId]);
-    
+
+    const [libraries] = await db.execute(
+      'SELECT id FROM word_libraries WHERE id = ? AND user_id = ?', [libraryId, userId]
+    );
     if (libraries.length === 0) {
       return res.status(404).json({ error: 'Library not found' });
     }
-    
-    // Get all labeled tweets from raw_twitter_data for this session
-    const [labeledTweets] = await db.execute(`
-      SELECT id, clean_text, sentiment_label 
-      FROM raw_twitter_data 
-      WHERE user_id = ? AND session_id = ? AND sentiment_label IS NOT NULL
-    `, [userId, sessionId]);
-    
-    if (labeledTweets.length === 0) {
-      return res.status(400).json({ error: 'No labeled tweets found in this session' });
-    }
-    
-    let samplesAdded = 0;
-    let wordsAdded = 0;
-    const wordSet = new Set();
-    
-    // Import each labeled tweet as a sample
-    for (const tweet of labeledTweets) {
-      // Convert sentiment label to lowercase
-      const sentiment = tweet.sentiment_label.toLowerCase();
-      
-      // Insert sample
-      await db.execute(`
-        INSERT INTO word_library_samples (library_id, user_id, tweet_text, sentiment)
-        VALUES (?, ?, ?, ?)
-      `, [libraryId, userId, tweet.clean_text, sentiment]);
-      
-      samplesAdded++;
-      
-      // Extract words from tweet
-      const words = tweet.clean_text
-        .toLowerCase()
-        .replace(/[^\w\s]/g, ' ')
-        .split(/\s+/)
-        .filter(word => word.length > 2);
-      
-      // Add unique words to set with their sentiment
-      words.forEach(word => {
-        wordSet.add(JSON.stringify({ word, sentiment }));
+
+    const [tweets] = await db.execute(
+      `SELECT clean_text, sentiment_label FROM raw_twitter_data
+       WHERE user_id = ? AND session_id = ? ${labeledOnly ? 'AND sentiment_label IS NOT NULL' : ''}
+       ORDER BY id`,
+      [userId, sessionId]
+    );
+    if (tweets.length === 0) {
+      return res.status(400).json({
+        error: labeledOnly ? 'No labeled tweets found in this session' : 'No tweets found in this session'
       });
     }
-    
-    // Insert unique words into word_library_words
-    for (const wordData of wordSet) {
-      const { word, sentiment } = JSON.parse(wordData);
-      
-      try {
-        await db.execute(`
-          INSERT IGNORE INTO word_library_words (library_id, word, sentiment, weight)
-          VALUES (?, ?, ?, 1.00)
-        `, [libraryId, word, sentiment]);
-        wordsAdded++;
-      } catch (err) {
-        // Ignore duplicate key errors
-        if (err.code !== 'ER_DUP_ENTRY') {
-          console.error('Error inserting word:', err);
-        }
-      }
-    }
-    
-    res.json({ 
-      success: true, 
-      message: 'Labeled tweets imported successfully',
-      samplesAdded,
-      wordsAdded,
-      totalWords: wordSet.size
-    });
-  } catch (error) {
-    console.error('Error importing labeled tweets:', error);
-    res.status(500).json({ error: 'Failed to import labeled tweets' });
-  }
-});
 
-// Import ALL tweets from a session (not just labeled) - for direct import
-router.post('/:id/import-all-tweets', async (req, res) => {
-  try {
-    const db = getDb();
-    const userId = req.user.userId;
-    const libraryId = req.params.id;
-    const { sessionId } = req.body;
-    
-    if (!sessionId) {
-      return res.status(400).json({ error: 'Session ID is required' });
+    const samples = [];
+    const words = new Map(); // satu kata hanya punya satu sentimen per kamus: yang pertama ditemukan
+    for (const { clean_text, sentiment_label } of tweets) {
+      const sentiment = (sentiment_label || 'neutral').toLowerCase();
+      samples.push([libraryId, userId, clean_text, sentiment]);
+      clean_text.toLowerCase().replace(/[^\w\s]/g, ' ').split(/\s+/)
+        .filter((word) => word.length > 2 && word.length <= 255 && !words.has(word))
+        .forEach((word) => words.set(word, sentiment));
     }
-    
-    // Verify library ownership
-    const [libraries] = await db.execute(
-      'SELECT id FROM word_libraries WHERE id = ? AND user_id = ?',
-      [libraryId, userId]
+
+    const samplesAdded = await bulkInsert(
+      db, 'INSERT INTO word_library_samples (library_id, user_id, tweet_text, sentiment) VALUES ?', samples
     );
-    
-    if (libraries.length === 0) {
-      return res.status(404).json({ error: 'Library not found' });
-    }
-    
-    // Get ALL tweets from the session (labeled or not)
-    const [tweets] = await db.execute(`
-      SELECT id, clean_text, sentiment_label
-      FROM raw_twitter_data 
-      WHERE session_id = ?
-      ORDER BY id
-    `, [sessionId]);
-    
-    if (tweets.length === 0) {
-      return res.status(404).json({ error: 'No tweets found in this session' });
-    }
-    
-    let samplesAdded = 0;
-    const wordSet = new Set();
-    
-    // Import all tweets as samples
-    // If a tweet has a label, use it; otherwise, default to 'neutral'
-    for (const tweet of tweets) {
-      const sentiment = tweet.sentiment_label || 'neutral';
-      
-      try {
-        await db.execute(`
-          INSERT INTO word_library_samples (library_id, tweet_text, sentiment)
-          VALUES (?, ?, ?)
-        `, [libraryId, tweet.clean_text, sentiment]);
-        samplesAdded++;
-        
-        // Extract words from the tweet
-        const words = tweet.clean_text
-          .toLowerCase()
-          .replace(/[^\w\s]/g, '') // Remove special characters
-          .split(/\s+/) // Split by whitespace
-          .filter(word => word.length > 2); // Only words longer than 2 characters
-        
-        // Add unique word-sentiment pairs to the set
-        words.forEach(word => {
-          wordSet.add(JSON.stringify({ word, sentiment }));
-        });
-      } catch (err) {
-        console.error('Error inserting sample:', err);
-      }
-    }
-    
-    // Insert unique words
-    let wordsAdded = 0;
-    for (const wordData of wordSet) {
-      const { word, sentiment } = JSON.parse(wordData);
-      
-      try {
-        await db.execute(`
-          INSERT IGNORE INTO word_library_words (library_id, word, sentiment, weight)
-          VALUES (?, ?, ?, 1.00)
-        `, [libraryId, word, sentiment]);
-        wordsAdded++;
-      } catch (err) {
-        if (err.code !== 'ER_DUP_ENTRY') {
-          console.error('Error inserting word:', err);
-        }
-      }
-    }
-    
-    res.json({ 
-      success: true, 
-      message: 'All tweets imported successfully',
+    const wordsAdded = await bulkInsert(
+      db, 'INSERT IGNORE INTO word_library_words (library_id, word, sentiment) VALUES ?',
+      [...words].map(([word, sentiment]) => [libraryId, word, sentiment])
+    );
+
+    res.json({
+      success: true,
+      message: 'Tweets imported successfully',
       samplesAdded,
       wordsAdded,
-      totalWords: wordSet.size
+      totalWords: words.size
     });
   } catch (error) {
-    console.error('Error importing all tweets:', error);
+    console.error('Error importing tweets to library:', error);
     res.status(500).json({ error: 'Failed to import tweets' });
   }
-});
+};
+
+router.post('/:id/import-labeled-tweets', importTweetsHandler({ labeledOnly: true }));
+// Tweet tanpa label dianggap netral.
+router.post('/:id/import-all-tweets', importTweetsHandler({ labeledOnly: false }));
 
 module.exports = router;

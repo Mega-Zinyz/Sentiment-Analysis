@@ -30,11 +30,10 @@
         <div class="card-header">
           <div class="title-section">
             <h3 class="analysis-title">
-              {{ getAnalysisTypeIcon(analysis.analysis_type) }}
               {{ analysis.analysis_name || 'Analisis Tanpa Nama' }}
             </h3>
             <div class="analysis-meta">
-              <span class="analysis-type">{{ analysis.analysis_type === 'api' ? 'Analisis API' : 'Analisis Manual' }}</span>
+              <span class="analysis-type">{{ getAnalysisTypeLabel(analysis.analysis_type) }}</span>
               <span class="date">{{ formatDate(analysis.created_at) }}</span>
             </div>
           </div>
@@ -43,7 +42,7 @@
               class="status-badge"
               [style.background-color]="getStatusColor(analysis.status)"
             >
-              {{ analysis.status }}
+              {{ analysis.status | statusLabel }}
             </span>
           </div>
         </div>
@@ -55,15 +54,15 @@
               <span class="stat-value">{{ analysis.total_items || 0 }}</span>
             </div>
             <div class="stat-item" *ngIf="analysis.sentiment_distribution">
-              <span class="stat-label">Positive</span>
+              <span class="stat-label">Positif</span>
               <span class="stat-value positive">{{ getSentimentCount(analysis.sentiment_distribution, 'positive') }}</span>
             </div>
             <div class="stat-item" *ngIf="analysis.sentiment_distribution">
-              <span class="stat-label">Negative</span>
+              <span class="stat-label">Negatif</span>
               <span class="stat-value negative">{{ getSentimentCount(analysis.sentiment_distribution, 'negative') }}</span>
             </div>
             <div class="stat-item" *ngIf="analysis.sentiment_distribution">
-              <span class="stat-label">Neutral</span>
+              <span class="stat-label">Netral</span>
               <span class="stat-value neutral">{{ getSentimentCount(analysis.sentiment_distribution, 'neutral') }}</span>
             </div>
           </div>
@@ -152,7 +151,7 @@
             </span>
             <span class="meta-item status-indicator" [style.color]="getStatusColor(selectedAnalysis.status)">
               <i class="fas fa-circle"></i>
-              {{ selectedAnalysis.status }}
+              {{ selectedAnalysis.status | statusLabel }}
             </span>
           </div>
         </div>
@@ -170,7 +169,7 @@
             </div>
             <div class="stat-info">
               <div class="stat-value">{{ getSentimentCount(selectedAnalysis.sentiment_distribution, 'positive') | number }}</div>
-              <div class="stat-label">Positive</div>
+              <div class="stat-label">Positif</div>
             </div>
           </div>
           <div class="stat-card negative">
@@ -179,7 +178,7 @@
             </div>
             <div class="stat-info">
               <div class="stat-value">{{ getSentimentCount(selectedAnalysis.sentiment_distribution, 'negative') | number }}</div>
-              <div class="stat-label">Negative</div>
+              <div class="stat-label">Negatif</div>
             </div>
           </div>
           <div class="stat-card neutral">
@@ -188,7 +187,7 @@
             </div>
             <div class="stat-info">
               <div class="stat-value">{{ getSentimentCount(selectedAnalysis.sentiment_distribution, 'neutral') | number }}</div>
-              <div class="stat-label">Neutral</div>
+              <div class="stat-label">Netral</div>
             </div>
           </div>
           <div class="stat-card info" *ngIf="selectedAnalysis.processing_time">
@@ -202,7 +201,7 @@
           </div>
         </div>
 
-        <!-- ─── Parameter Analisis ─────────────────────────────── -->
+        <!--  Parameter Analisis -->
         <div class="hist-params-bar" *ngIf="selectedTestSplit !== null || selectedNeutralMin !== null">
           <span class="hist-param-item" *ngIf="selectedTestSplit !== null">
             <span class="hist-param-label">Train/Test Split</span>
@@ -273,21 +272,21 @@
               </thead>
               <tbody>
                 <tr *ngIf="metrics.classification_report.positive as c" class="row-positive">
-                  <td><span class="class-badge positive">Positive</span></td>
+                  <td><span class="class-badge positive">Positif</span></td>
                   <td>{{ formatScore(c.precision) }}</td>
                   <td>{{ formatScore(c.recall) }}</td>
                   <td>{{ formatScore(c['f1-score']) }}</td>
                   <td>{{ c.support }}</td>
                 </tr>
                 <tr *ngIf="metrics.classification_report.negative as c" class="row-negative">
-                  <td><span class="class-badge negative">Negative</span></td>
+                  <td><span class="class-badge negative">Negatif</span></td>
                   <td>{{ formatScore(c.precision) }}</td>
                   <td>{{ formatScore(c.recall) }}</td>
                   <td>{{ formatScore(c['f1-score']) }}</td>
                   <td>{{ c.support }}</td>
                 </tr>
                 <tr *ngIf="metrics.classification_report.neutral as c" class="row-neutral">
-                  <td><span class="class-badge neutral">Neutral</span></td>
+                  <td><span class="class-badge neutral">Netral</span></td>
                   <td>{{ formatScore(c.precision) }}</td>
                   <td>{{ formatScore(c.recall) }}</td>
                   <td>{{ formatScore(c['f1-score']) }}</td>
@@ -305,13 +304,13 @@
           </div>
         </div>
 
-        <!-- ─── ComplementNB Official Metrics Panel (new Python format) ── -->
+        <!--  ComplementNB Official Metrics Panel (new Python format) -->
         <div class="hist-metrics-panel" *ngIf="selectedCNBMetrics">
           <div class="hist-panel-header">
             <h4>Metrik Evaluasi Resmi — ComplementNB + Sample Weight</h4>
             <span class="hist-mode-badge" *ngIf="selectedIsInset">Mode: InSet Lexicon</span>
           </div>
-          <p class="hist-panel-sub">Dihitung pada <strong>20% data uji</strong> (held-out) — gunakan angka ini untuk laporan skripsi.</p>
+          <p class="hist-panel-sub">Dihitung pada <strong>20% data uji</strong> (held-out).</p>
 
           <div class="hist-metrics-cards">
             <div class="hist-metric-card">
@@ -336,7 +335,7 @@
             </thead>
             <tbody>
               <tr *ngFor="let cls of ['Positive','Negative','Neutral']">
-                <td><span [class]="cls.toLowerCase() + '-text'">{{ cls }}</span></td>
+                <td><span [class]="cls.toLowerCase() + '-text'">{{ cls | statusLabel }}</span></td>
                 <td>{{ fmtPct(getPerClassData(selectedCNBMetrics, cls)?.precision) }}</td>
                 <td>{{ fmtPct(getPerClassData(selectedCNBMetrics, cls)?.recall) }}</td>
                 <td>{{ fmtPct(getPerClassData(selectedCNBMetrics, cls)?.f1) }}</td>
@@ -373,9 +372,9 @@
           </ng-container>
         </div>
 
-        <!-- ── Comparison Panel: Baseline MNB vs ComplementNB ── -->
+        <!--  Comparison Panel: Baseline MNB vs ComplementNB -->
         <div class="hist-comparison-panel" *ngIf="selectedCNBMetrics && selectedBaselineMetrics">
-          <h4>📊 Perbandingan Sebelum vs Sesudah Penanganan Imbalance</h4>
+          <h4>Perbandingan Sebelum vs Sesudah Penanganan Imbalance</h4>
           <p class="hist-panel-sub">MultinomialNB (baseline) vs ComplementNB + Sample Weight (primary) — keduanya dievaluasi pada 20% test set yang sama.</p>
 
           <div class="hist-comparison-acc">
@@ -405,7 +404,7 @@
             </thead>
             <tbody>
               <tr *ngFor="let cls of ['Positive','Negative','Neutral']">
-                <td><span [class]="cls.toLowerCase() + '-text'">{{ cls }}</span></td>
+                <td><span [class]="cls.toLowerCase() + '-text'">{{ cls | statusLabel }}</span></td>
                 <td>{{ fmtPct(getPerClassData(selectedBaselineMetrics, cls)?.precision) }}</td>
                 <td>{{ fmtPct(getPerClassData(selectedBaselineMetrics, cls)?.recall) }}</td>
                 <td>{{ fmtPct(getPerClassData(selectedBaselineMetrics, cls)?.f1) }}</td>

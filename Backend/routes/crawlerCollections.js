@@ -4,7 +4,8 @@ const { getDb } = require('../config/mysql-database');
 const { v4: uuidv4 } = require('uuid');
 const AuditLogger = require('../utils/auditLogger');
 const { cancelCrawlJob } = require('../utils/job-queue');
-const XLSX = require('xlsx');
+const { sendExcel, crawlerTweetToRow } = require('../utils/excelResponse');
+const { normalizeTweet, insertRawTweets } = require('../utils/rawTweets');
 
 /**
  * Get all collections for user
@@ -325,7 +326,7 @@ router.delete('/:collectionId', async (req, res) => {
       // Cancel any running/queued jobs so the worker stops
       for (const job of jobs) {
         if (['queued', 'processing'].includes(job.status)) {
-          cancelCrawlJob(job.job_id);
+          await cancelCrawlJob(job.job_id);
         }
       }
 
@@ -525,34 +526,11 @@ router.get('/:collectionId/export/excel', async (req, res) => {
       [userId, collection.id]
     );
 
-    const rows = tweets.map((t, i) => ({
-      No: i + 1,
-      tweet_id: t.tweet_id || '',
-      text: t.text || '',
-      username: t.username || '',
-      created_at: t.created_at_tweet ? new Date(t.created_at_tweet).toISOString() : '',
-      url: t.url || '',
-      likes: t.likes || 0,
-      retweets: t.retweets || 0,
-      replies: t.replies || 0,
-      sentiment_label: t.sentiment_label || '',
-      manual_label: t.manual_label || '',
-      notes: t.notes || '',
-      imported_at: t.imported_at ? new Date(t.imported_at).toISOString() : ''
-    }));
-
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Tweets');
-
-    const safeCollectionName = collection.name.replace(/[^a-z0-9_\-]/gi, '_');
-    const filename = `crawler_${safeCollectionName}_${Date.now()}.xlsx`;
-
-    const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
-
-    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.send(buf);
+    const safeName = collection.name.replace(/[^a-z0-9_\-]/gi, '_');
+    sendExcel(res, tweets.map(crawlerTweetToRow), {
+      sheetName: 'Tweets',
+      filename: `crawler_${safeName}_${Date.now()}.xlsx`
+    });
   } catch (error) {
     console.error('Error exporting collection to Excel:', error);
     res.status(500).json({ error: 'Failed to export collection' });
@@ -605,32 +583,9 @@ router.post('/:collectionId/send-to-analysis', async (req, res) => {
       [userId, sessionId, sessionName, tweets.length]
     );
 
-    // Insert tweets into raw_twitter_data with basic cleaning
-    const CHUNK_SIZE = 2000;
-    const items = tweets.map(t => {
-      const rawText = t.text || '';
-      const cleanText = rawText
-        .toLowerCase()
-        .replace(/https?:\/\/[^\s]+/g, '')
-        .replace(/@\w+/g, '')
-        .replace(/#(\w+)/g, '$1')
-        .replace(/\brt\b/g, '')
-        .replace(/\s+/g, ' ')
-        .trim();
-      return [userId, sessionId, rawText, t.created_at_tweet || null, t.username || 'unknown', cleanText];
-    });
-
-    let totalInserted = 0;
-    for (let i = 0; i < items.length; i += CHUNK_SIZE) {
-      const chunk = items.slice(i, i + CHUNK_SIZE);
-      const placeholders = chunk.map(() => '(?, ?, ?, ?, ?, ?)').join(', ');
-      const [result] = await db.execute(
-        `INSERT INTO raw_twitter_data (user_id, session_id, raw_data, timestamp_extracted, username_extracted, clean_text)
-         VALUES ${placeholders}`,
-        chunk.flat()
-      );
-      totalInserted += result.affectedRows;
-    }
+    const totalInserted = await insertRawTweets(db, tweets.map((t) => [
+      userId, sessionId, t.text || '', t.created_at_tweet || null, t.username || 'unknown', normalizeTweet(t.text)
+    ]));
 
     res.json({
       success: true,

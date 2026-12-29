@@ -64,16 +64,16 @@ export class LayoutComponent implements OnInit {
     this.router.events.pipe(
       filter(event => event instanceof NavigationEnd)
     ).subscribe((event: NavigationEnd) => {
-      const hideHeaderFooterRoutes = ['/login', '/register'];
-      const currentRoute = event.url.split('?')[0]; // Remove query parameters
+      const hideHeaderFooterRoutes = ['/', '/login', '/register'];
+      const currentRoute = event.url.split(/[?#]/)[0]; // Remove query parameters
       
       this.showHeader = !hideHeaderFooterRoutes.includes(currentRoute);
       this.showFooter = !hideHeaderFooterRoutes.includes(currentRoute);
     });
 
     // Check initial route
-    const currentRoute = this.router.url.split('?')[0];
-    const hideHeaderFooterRoutes = ['/login', '/register'];
+    const currentRoute = this.router.url.split(/[?#]/)[0];
+    const hideHeaderFooterRoutes = ['/', '/login', '/register'];
     this.showHeader = !hideHeaderFooterRoutes.includes(currentRoute);
     this.showFooter = !hideHeaderFooterRoutes.includes(currentRoute);
   }

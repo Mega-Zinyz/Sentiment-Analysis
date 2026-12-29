@@ -6,7 +6,7 @@ const { uploadTrainingDataHandler, getDatasetStatsHandler, upload } = require('.
 const { checkCredentialsHandler, configureCredentialsHandler, getCredentialsStatusHandler, deleteCredentialsHandler, validateCredentialsHandler } = require('./routes/apiConfig');
 
 // Authentication
-const { registerHandler, loginHandler, logoutHandler, profileHandler } = require('./routes/auth');
+const { registerHandler, loginHandler, demoLoginHandler, logoutHandler, profileHandler } = require('./routes/auth');
 const { authenticateToken, requireAdmin, optionalAuth } = require('./middleware/auth');
 
 // Admin management
@@ -84,6 +84,7 @@ router.get('/', (req, res) => {
 // Authentication routes (public)
 router.post('/auth/register', registerHandler);
 router.post('/auth/login', loginHandler);
+router.post('/auth/demo', demoLoginHandler);
 router.post('/auth/logout', logoutHandler);
 router.get('/auth/profile', authenticateToken, profileHandler);
 
@@ -163,8 +164,7 @@ const {
   deleteSessionHandler,
   viewSessionDataHandler,
   updateRawDataItemHandler,
-  deleteRawDataItemHandler,
-  uploadXTweetsHandler
+  deleteRawDataItemHandler
 } = require('./routes/rawDataUpload');
 
 const { 

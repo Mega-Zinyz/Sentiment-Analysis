@@ -16,6 +16,9 @@ const logger = require('./utils/logger');
 const JWT_SECRET = process.env.JWT_SECRET || 'your-super-secret-jwt-key-change-in-production';
 
 const app = express();
+// Nginx (jaringan Docker/privat) meneruskan IP asli lewat X-Forwarded-For. Tanpa ini
+// semua pengunjung terbaca sebagai satu IP dan berbagi jatah rate limit yang sama.
+app.set('trust proxy', 'loopback, linklocal, uniquelocal');
 const server = http.createServer(app);
 const io = socketIO(server, {
   cors: {
@@ -97,7 +100,9 @@ app.options('*', cors(corsOptions));
 // Rate limiting — applied after CORS so preflight is unaffected
 const generalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 120,
+  max: 600,
+  // Halaman analisis menanyakan progres tiap 3 detik; jangan sampai itu menghabiskan jatah.
+  skip: (req) => req.method === 'GET' && /\/(progress|library-progress)(\/|$)/.test(req.path),
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too Many Requests', message: 'Too many requests, please try again later.' }
@@ -105,14 +110,24 @@ const generalLimiter = rateLimit({
 
 const authLimiter = rateLimit({
   windowMs: 10 * 60 * 1000,
-  max: 8,
+  max: 10,
+  skipSuccessfulRequests: true, // hanya percobaan gagal yang dihitung
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too Many Requests', message: 'Too many login attempts, please try again later.' }
 });
 
 app.use('/api', generalLimiter);
-app.use('/api/auth', authLimiter);
+app.use(['/api/auth/login', '/api/auth/register'], authLimiter);
+
+const demoLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Batas akun demo per jam sudah tercapai. Coba lagi nanti.' }
+});
+app.use('/api/auth/demo', demoLimiter);
 
 // Initialize database
 const initializeApp = async () => {
