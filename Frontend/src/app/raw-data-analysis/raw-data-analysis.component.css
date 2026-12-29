@@ -621,7 +621,7 @@
 }
 
 .label-btn.skip:hover {
-  background: var(--warn);
+  background: var(--warn-100);
 }
 
 .labeling-empty {
@@ -1762,38 +1762,38 @@
 
 .btn-icon.edit {
   background: var(--accent-50);
+  color: var(--accent);
 }
 
 .btn-icon.edit:hover {
   background: var(--accent-100);
-  
 }
 
 .btn-icon.save {
   background: var(--pos-50);
+  color: var(--pos-700);
 }
 
 .btn-icon.save:hover {
-  background: var(--pos-50);
-  
+  background: var(--pos-100);
 }
 
 .btn-icon.cancel {
   background: var(--neg-50);
+  color: var(--neg);
 }
 
 .btn-icon.cancel:hover {
-  background: var(--neg-50);
-  
+  background: var(--neg-100);
 }
 
 .btn-icon.delete {
   background: var(--neg-50);
+  color: var(--neg);
 }
 
 .btn-icon.delete:hover {
-  background: var(--neg-50);
-  
+  background: var(--neg-100);
 }
 
 .edit-textarea {

@@ -3,13 +3,14 @@ import { Router, NavigationEnd } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { HeaderComponent } from '../header/header.component';
 import { FooterComponent } from '../footer/footer.component';
+import { DemoGuideComponent } from '../demo-guide/demo-guide.component';
 import { AuthService } from '../services/auth.service';
 import { filter } from 'rxjs/operators';
 
 @Component({
   selector: 'app-layout',
   standalone: true,
-  imports: [CommonModule, HeaderComponent, FooterComponent],
+  imports: [CommonModule, HeaderComponent, FooterComponent, DemoGuideComponent],
   template: `
     <div class="app-layout">
       <app-header *ngIf="showHeader"></app-header>
@@ -17,6 +18,7 @@ import { filter } from 'rxjs/operators';
         <ng-content></ng-content>
       </main>
       <app-footer *ngIf="showFooter"></app-footer>
+      <app-demo-guide *ngIf="showHeader"></app-demo-guide>
     </div>
   `,
   styles: [`

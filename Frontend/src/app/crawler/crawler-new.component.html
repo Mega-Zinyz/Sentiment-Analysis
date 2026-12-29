@@ -423,7 +423,7 @@
                           <span class="keyword-cell">{{ job.keyword }}</span>
                           <span class="job-short-id" [title]="job.jobId">{{ shortJobId(job.jobId) }}</span>
                           @if (job.statusMessage && job.status !== 'processing') {
-                            <span class="job-err-msg" [title]="job.statusMessage">{{ job.statusMessage | slice:0:60 }}{{ job.statusMessage!.length > 60 ? '…' : '' }}</span>
+                            <span class="job-msg" [class.failed]="job.status === 'failed'" [title]="job.statusMessage">{{ job.statusMessage | slice:0:60 }}{{ job.statusMessage!.length > 60 ? '…' : '' }}</span>
                           }
                         </td>
 

@@ -4,7 +4,7 @@
   max-width: 1400px;
   margin: 0 auto;
   padding: 20px;
-  background: var(--surface-2);
+  background: none;
   min-height: 100vh;
 }
 
@@ -773,3 +773,10 @@
 .summary-card { padding: 16px 20px; }
 .charts-grid > *, .chart-card { min-width: 0; }
 @media (max-width: 768px) { .charts-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* Warna sentimen pada kartu ringkasan. */
+.summary-card.positive { background: var(--pos-50); border-color: var(--pos-100); }
+.summary-card.positive h3 { color: var(--pos-700); }
+.summary-card.negative { background: var(--neg-50); border-color: var(--neg-100); }
+.summary-card.negative h3 { color: var(--neg-700); }
+.tabs-nav { border: 1px solid var(--line); }

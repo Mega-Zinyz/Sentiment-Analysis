@@ -2,6 +2,7 @@ import { Component, OnInit, OnDestroy, ViewChild, ElementRef } from '@angular/co
 import { StatusLabelPipe } from '../shared/status-label.pipe';
 import { ActivatedRoute, Router } from '@angular/router';
 import { CommonModule } from '@angular/common';
+import { Subscription } from 'rxjs';
 import { Chart, ChartConfiguration, ChartData, ChartOptions, registerables } from 'chart.js';
 import { BaseChartDirective } from 'ng2-charts';
 import { FormsModule } from '@angular/forms';
@@ -796,6 +797,8 @@ export class AnalysisInsightsComponent implements OnInit, OnDestroy {
   };
 
   
+  private tabSubscription?: Subscription;
+
   constructor(
     private route: ActivatedRoute,
     private router: Router
@@ -805,6 +808,11 @@ export class AnalysisInsightsComponent implements OnInit, OnDestroy {
     this.analysisId = this.route.snapshot.paramMap.get('id');
     if (this.analysisId) {
       this.loadInsights();
+      // ?tab=words membuka tab tertentu, dipakai panduan demo.
+      this.tabSubscription = this.route.queryParamMap.subscribe((params) => {
+        const tab = params.get('tab');
+        if (tab && this.tabs.some(({ id }) => id === tab)) this.setActiveTab(tab);
+      });
     } else {
       this.error = 'No analysis ID provided';
       this.loading = false;
@@ -812,7 +820,7 @@ export class AnalysisInsightsComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy() {
-    // Cleanup if needed
+    this.tabSubscription?.unsubscribe();
   }
 
   async loadInsights() {

@@ -518,7 +518,7 @@ h3 {
 }
 
 .btn-danger {
-  background: var(--accent-100);
+  background: var(--neg);
   color: white;
   border: none;
   padding: 0.75rem 1.5rem;
@@ -531,7 +531,7 @@ h3 {
 }
 
 .btn-danger:hover {
-  
+  background: var(--neg-700);
   box-shadow: none;
 }
 
@@ -1034,6 +1034,7 @@ input[type="checkbox"] {
 }
 
 .btn-page:hover {
+  background: var(--accent-50);
   border-color: var(--accent);
   color: var(--accent);
 }

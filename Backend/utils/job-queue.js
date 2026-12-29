@@ -15,8 +15,9 @@ const logger = winston.createLogger({
 const MAX_TARGET = 500;
 const MAX_ATTEMPTS = 3;
 const RETRY_DELAY_MS = 60000;
-const MAX_JOBS_PER_USER = Number(process.env.MAX_CRAWL_JOBS_PER_USER || 24);
-const MAX_JOBS_TOTAL = Number(process.env.MAX_CRAWL_JOBS_TOTAL || 60);
+// Satu job per bulan, jadi 120 cukup untuk rentang sepuluh tahun.
+const MAX_JOBS_PER_USER = Number(process.env.MAX_CRAWL_JOBS_PER_USER || 120);
+const MAX_JOBS_TOTAL = Number(process.env.MAX_CRAWL_JOBS_TOTAL || 300);
 const COOLDOWN_MS = Number(process.env.CRAWL_GLOBAL_COOLDOWN_MS || 30000); // jeda antar-job
 const INSERT_CHUNK_SIZE = 200;
 
@@ -249,31 +250,68 @@ const enqueue = (jobId) => createJobQueue().add({}, {
   removeOnFail: true
 });
 
-async function submitCrawlJob(userId, keyword, targetCount, { sinceDate = null, untilDate = null, collectionId }) {
-  const db = getDb();
-  const [[active]] = await db.execute(
-    `SELECT COUNT(*) AS total, COALESCE(SUM(user_id = ?), 0) AS mine
-     FROM crawler_jobs WHERE status IN ('queued', 'processing')`,
-    [userId]
-  );
-  if (Number(active.mine) >= MAX_JOBS_PER_USER) {
-    throw new CrawlError('TOO_MANY_JOBS', `Maksimal ${MAX_JOBS_PER_USER} job boleh menunggu sekaligus. Tunggu sebagian selesai.`, false);
-  }
-  if (active.total >= MAX_JOBS_TOTAL) {
-    throw new CrawlError('SERVER_BUSY', 'Server sedang sibuk dengan crawl lain. Coba lagi beberapa saat lagi.', false);
-  }
+/**
+ * Buat satu job per rentang tanggal, semuanya atau tidak sama sekali.
+ * `batchId` dari klien membuat pengiriman ulang (koneksi putus) mengembalikan job yang sama, bukan job ganda.
+ * @returns {Promise<{jobIds: string[], created: boolean}>}
+ */
+async function submitCrawlJobs(userId, keyword, targetCount, { ranges, collectionId, batchId = null }) {
+  const conn = await getDb().getConnection();
+  const jobIds = [];
+  try {
+    await conn.beginTransaction();
+    // Kunci baris pengguna supaya dua pengiriman bersamaan diproses bergantian.
+    await conn.execute('SELECT id FROM users WHERE id = ? FOR UPDATE', [userId]);
 
-  const jobId = uuidv4();
-  await db.execute(
-    `INSERT INTO crawler_jobs (job_id, user_id, keyword, target_count, status, config, since_date, until_date)
-     VALUES (?, ?, ?, ?, 'queued', ?, ?, ?)`,
-    [jobId, userId, keyword, targetCount, JSON.stringify({ sinceDate, untilDate, collectionId }), sinceDate, untilDate]
-  );
-  await db.execute(
-    "INSERT INTO crawler_job_progress (job_id, user_id, status_message) VALUES (?, ?, 'Menunggu giliran')", [jobId, userId]
-  );
-  await enqueue(jobId);
-  return { success: true, jobId, status: 'queued' };
+    if (batchId) {
+      const [existing] = await conn.execute(
+        "SELECT job_id FROM crawler_jobs WHERE user_id = ? AND JSON_UNQUOTE(JSON_EXTRACT(config, '$.batchId')) = ? ORDER BY id",
+        [userId, batchId]
+      );
+      if (existing.length) {
+        await conn.rollback();
+        return { jobIds: existing.map((row) => row.job_id), created: false };
+      }
+    }
+
+    const [[active]] = await conn.execute(
+      `SELECT COUNT(*) AS total, COALESCE(SUM(user_id = ?), 0) AS mine
+       FROM crawler_jobs WHERE status IN ('queued', 'processing')`,
+      [userId]
+    );
+    if (Number(active.mine) + ranges.length > MAX_JOBS_PER_USER) {
+      throw new CrawlError(
+        'TOO_MANY_JOBS',
+        `Maksimal ${MAX_JOBS_PER_USER} job boleh menunggu sekaligus (sekarang ${Number(active.mine)}, diminta ${ranges.length}). Perpendek rentang atau tunggu sebagian selesai.`,
+        false
+      );
+    }
+    if (Number(active.total) + ranges.length > MAX_JOBS_TOTAL) {
+      throw new CrawlError('SERVER_BUSY', 'Server sedang sibuk dengan crawl lain. Coba lagi beberapa saat lagi.', false);
+    }
+
+    for (const { sinceDate = null, untilDate = null } of ranges) {
+      const jobId = uuidv4();
+      const config = JSON.stringify({ sinceDate, untilDate, collectionId, ...(batchId && { batchId }) });
+      await conn.execute(
+        `INSERT INTO crawler_jobs (job_id, user_id, keyword, target_count, status, config, since_date, until_date)
+         VALUES (?, ?, ?, ?, 'queued', ?, ?, ?)`,
+        [jobId, userId, keyword, targetCount, config, sinceDate, untilDate]
+      );
+      await conn.execute(
+        "INSERT INTO crawler_job_progress (job_id, user_id, status_message) VALUES (?, ?, 'Menunggu giliran')", [jobId, userId]
+      );
+      jobIds.push(jobId);
+    }
+    await conn.commit();
+  } catch (error) {
+    await conn.rollback();
+    throw error;
+  } finally {
+    conn.release();
+  }
+  for (const jobId of jobIds) await enqueue(jobId);
+  return { jobIds, created: true };
 }
 
 /** Teruskan job yang terhenti, tanpa mengulang tweet yang sudah tersimpan. */
@@ -400,7 +438,7 @@ module.exports = {
   createJobQueue,
   initializeQueueProcessor,
   requireXSession,
-  submitCrawlJob,
+  submitCrawlJobs,
   resumeCrawlJob,
   cancelCrawlJob,
   stopAllJobs,

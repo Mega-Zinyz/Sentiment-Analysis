@@ -1,24 +1,25 @@
-.bar { background: var(--surface); border-bottom: 1px solid var(--line); }
+.bar { background: var(--brand-gradient); }
 .bar-inner {
   display: flex; align-items: center; gap: 2rem;
   max-width: 1200px; margin: 0 auto; padding: 0 20px; min-height: 56px;
 }
-.brand { color: var(--ink); font-weight: 700; text-decoration: none; white-space: nowrap; }
+.brand { color: #fff; font-weight: 700; text-decoration: none; white-space: nowrap; }
 .links { display: flex; align-self: stretch; gap: 1.5rem; }
 .links a {
   display: flex; align-items: center;
-  color: var(--muted); font-weight: 500; text-decoration: none; white-space: nowrap;
+  color: var(--accent-100); font-weight: 500; text-decoration: none; white-space: nowrap;
   border-bottom: 2px solid transparent; border-top: 2px solid transparent;
 }
-.links a:hover { color: var(--ink); }
-.links a.active { color: var(--accent); border-bottom-color: var(--accent); }
+.links a:hover { color: #fff; }
+.links a.active { color: #fff; border-bottom-color: #fff; }
+.bar a:focus-visible, .account-btn:focus-visible { outline-color: #fff; }
 
 .account { position: relative; margin-left: auto; min-width: 0; }
 .account-btn {
   display: flex; align-items: center; gap: 0.5rem; max-width: 200px;
-  background: transparent; color: var(--body); border-color: var(--line);
+  background: transparent; color: #fff; border-color: var(--accent-300);
 }
-.account-btn:hover:not(:disabled) { background: var(--surface-2); }
+.account-btn:hover:not(:disabled) { background: var(--accent); }
 .account-btn i { font-size: 0.7rem; }
 .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu {
@@ -35,7 +36,8 @@
 .menu a:hover, .menu button:hover:not(:disabled) { background: var(--surface-2); }
 
 .guest { display: flex; gap: 1.25rem; margin-left: auto; }
-.demo-note { margin: 0; padding: 8px 20px; text-align: center; font-size: 0.875rem; background: var(--warn-50); color: var(--warn-700); }
+.guest a { color: #fff; }
+.demo-note { margin: 0; padding: 8px 20px; text-align: center; font-size: 0.875rem; background: var(--warn-100); color: var(--warn-700); }
 
 @media (max-width: 768px) {
   .bar-inner { flex-wrap: wrap; gap: 0 1rem; padding: 8px 15px 0; }

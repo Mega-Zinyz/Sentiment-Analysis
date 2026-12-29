@@ -1,0 +1,30 @@
+<ng-container *ngIf="visible">
+  <button *ngIf="!open" type="button" class="reopen" (click)="reopen()">Panduan demo</button>
+
+  <div *ngIf="open" class="spacer" aria-hidden="true"></div>
+  <section *ngIf="open" class="guide" aria-label="Panduan demo">
+    <nav class="parts" aria-label="Bagian panduan">
+      <button *ngFor="let p of parts; let i = index" type="button" [disabled]="waiting"
+              [class.current]="i === part" [attr.aria-current]="i === part ? 'step' : null" (click)="goTo(i, 0)">
+        {{ p.name }}
+      </button>
+    </nav>
+    <progress [value]="index + 1" [max]="steps.length" aria-hidden="true"></progress>
+
+    <div aria-live="polite">
+      <small>Langkah {{ index + 1 }} dari {{ steps.length }}</small>
+      <h2>{{ step.title }}</h2>
+      <p>{{ step.text }}</p>
+      <p *ngIf="error" class="error" role="alert">{{ error }}</p>
+    </div>
+
+    <div class="actions">
+      <button type="button" class="link" (click)="close()">Tutup panduan</button>
+      <button type="button" class="secondary" *ngIf="canGoBack" (click)="goTo(part, index - 1)">Kembali</button>
+      <button type="button" *ngIf="!isLast" (click)="next()" [disabled]="waiting">
+        {{ waiting ? 'Memproses...' : (step.click ? 'Lakukan' : 'Lanjut') }}
+      </button>
+      <button type="button" *ngIf="isLast" (click)="finish()">Selesai</button>
+    </div>
+  </section>
+</ng-container>

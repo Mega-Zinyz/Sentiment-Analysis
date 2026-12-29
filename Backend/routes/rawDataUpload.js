@@ -1,12 +1,16 @@
+const crypto = require('crypto');
 const { getDb } = require('../config/mysql-database');
 const { parseRawTwitterData } = require('../utils/rawDataProcessor');
 const { stripUrls, normalizeTweet, insertRawTweets } = require('../utils/rawTweets');
-const { v4: uuidv4 } = require('uuid');
 const multer = require('multer');
 const csv = require('csv-parser');
 const fs = require('fs');
 const path = require('path');
 const XLSX = require('xlsx');
+
+/** Bagian acak mencegah bentrok saat dua pengguna mengunggah nama yang sama bersamaan. */
+const createSessionId = (name) =>
+  `${(name || 'session').slice(0, 70)}_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
 
 const uploadDir = path.join(__dirname, '../temp/uploads');
 
@@ -77,9 +81,7 @@ async function uploadRawDataHandler(req, res) {
     console.log(`✅ Basic validation passed for ${rawDataArray.length} items`);
     
     // Generate session ID
-    const sessionId = sessionName ? 
-      `${sessionName}_${Date.now()}` : 
-      `session_${uuidv4().substring(0, 8)}`;
+    const sessionId = createSessionId(sessionName);
     
     console.log(`Processing ${rawDataArray.length} raw data items for user ${userId}, session: ${sessionId}`);
     
@@ -591,7 +593,7 @@ async function uploadCsvFileHandler(req, res) {
     console.log(`📁 CSV file uploaded: ${filePath}`);
     
     // Generate session ID
-    const sessionId = `${sessionName}_${Date.now()}`;
+    const sessionId = createSessionId(sessionName);
     
     const db = getDb();
     
@@ -1038,7 +1040,7 @@ async function uploadExcelFileHandler(req, res) {
     console.log(`📊 Excel: ${rows.length} rows, text column: "${textCol}"`);
 
     const db = getDb();
-    const sessionId = `${sessionName}_${Date.now()}`;
+    const sessionId = createSessionId(sessionName);
 
     await db.execute(
       `INSERT INTO data_sessions (user_id, session_id, session_name, status, started_at) VALUES (?, ?, ?, 'uploading', NOW())`,

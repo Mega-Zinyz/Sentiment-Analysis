@@ -3,7 +3,8 @@ import { StatusLabelPipe } from '../shared/status-label.pipe';
 import { DOCUMENT } from '@angular/common';
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
+import { Subscription } from 'rxjs';
 import { AuthService } from '../services/auth.service';
 import { environment } from '../../environments/environment';
 
@@ -109,17 +110,28 @@ export class AnalysisHistoryComponent implements OnInit, OnDestroy {
   // Performance optimization
   detailsCache = new Map<string, { data: AnalysisDetail[], totalPages: number, totalResults: number }>();
 
+  private destroyed = false;
+  private detailSubscription?: Subscription;
+
   constructor(
     private http: HttpClient,
     private authService: AuthService,
     private router: Router,
+    private route: ActivatedRoute,
     private el: ElementRef,
     private renderer: Renderer2,
     @Inject(DOCUMENT) private document: Document
   ) {}
 
-  ngOnInit() {
-    this.loadAnalysisHistory();
+  async ngOnInit() {
+    await this.loadAnalysisHistory();
+    if (this.destroyed) return;
+    // ?detail=ID membuka detail satu analisis, dipakai panduan demo.
+    this.detailSubscription = this.route.queryParamMap.subscribe((params) => {
+      const analysis = this.analysisHistory.find(({ id }) => String(id) === params.get('detail'));
+      if (analysis) this.viewAnalysisDetails(analysis);
+      else if (this.showDetails) this.closeDetails();
+    });
   }
 
   async loadAnalysisHistory() {
@@ -543,6 +555,8 @@ export class AnalysisHistoryComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy() {
+    this.destroyed = true;
+    this.detailSubscription?.unsubscribe();
     // Clean up body class if modal was open when component is destroyed
     this.renderer.removeClass(this.document.body, 'modal-open');
   }

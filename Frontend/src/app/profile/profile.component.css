@@ -10,7 +10,7 @@
   margin: 0 auto;
   padding: 20px;
   min-height: calc(100vh - 140px);
-  background: var(--surface-2);
+  background: none;
 }
 
 /* Profile Header */

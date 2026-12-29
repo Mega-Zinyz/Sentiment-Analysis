@@ -138,7 +138,7 @@
           <h3>
             <i class="fas fa-table"></i>
             {{ selectedAnalysis?.analysis_name || 'Hasil Analisis' }}
-            <span class="analysis-type-badge">{{ selectedAnalysis?.analysis_type === 'api' ? 'API' : 'Manual' }}</span>
+            <span class="analysis-type-badge">{{ getAnalysisTypeLabel(selectedAnalysis?.analysis_type ?? '') }}</span>
           </h3>
           <div class="modal-subtitle" *ngIf="selectedAnalysis">
             <span class="meta-item">
