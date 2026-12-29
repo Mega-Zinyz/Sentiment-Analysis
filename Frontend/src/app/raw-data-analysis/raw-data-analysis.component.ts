@@ -1,4 +1,5 @@
 import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
+import { DataCleaningComponent } from './data-cleaning/data-cleaning.component';
 import { StatusLabelPipe } from '../shared/status-label.pipe';
 import { CommonModule } from '@angular/common';
 import { FormsModule, ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
@@ -33,7 +34,7 @@ interface LabelingData {
 @Component({
   selector: 'app-raw-data-analysis',
   standalone: true,
-  imports: [CommonModule, FormsModule, ReactiveFormsModule, StatusLabelPipe],
+  imports: [CommonModule, FormsModule, ReactiveFormsModule, StatusLabelPipe, DataCleaningComponent],
   templateUrl: './raw-data-analysis.component.html',
   styleUrls: ['./raw-data-analysis.component.css']
 })
@@ -1165,6 +1166,11 @@ export class RawDataAnalysisComponent implements OnInit, OnDestroy {
   }
 
   // ========== Method Selection ==========
+
+  onDataCleaned(remaining: number) {
+    if (this.currentSession) this.currentSession.total_items = remaining;
+    this.loadSessions();
+  }
 
   selectMethod(method: 'inset' | 'library' | 'manual') {
     this.analysisMethod = method;

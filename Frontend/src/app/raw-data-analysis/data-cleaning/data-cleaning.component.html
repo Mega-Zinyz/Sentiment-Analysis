@@ -1,0 +1,42 @@
+<section class="cleaning" aria-labelledby="cleaning-title">
+  <h3 id="cleaning-title">Pembersihan Data</h3>
+
+  <p *ngIf="result" class="done" role="status">
+    Selesai. {{ result.duplicates | number }} duplikat dan {{ result.empty | number }} teks kosong dibuang,
+    {{ result.changed | number }} teks dirapikan. Tersisa <strong>{{ result.remaining | number }}</strong> dari {{ result.total | number }} data.
+  </p>
+
+  <p *ngIf="!result && plan?.locked">Data ini sudah dilabeli, jadi tidak bisa dibersihkan lagi. Upload ulang sebagai sesi baru bila perlu.</p>
+
+  <ng-container *ngIf="!result && !plan?.locked">
+    <label class="option">
+      <input type="checkbox" [(ngModel)]="removeDuplicates" (ngModelChange)="preview()" [disabled]="loading">
+      <span>Buang teks duplikat <small>Sama walaupun beda huruf besar, tanda baca, atau emoji</small></span>
+      <b *ngIf="plan">{{ plan.duplicates | number }} data</b>
+    </label>
+    <label class="option">
+      <input type="checkbox" [(ngModel)]="anonymize" (ngModelChange)="preview()" [disabled]="loading">
+      <span>Hapus identitas dan tautan <small>Nama akun, email, nomor telepon, dan sisa tautan</small></span>
+      <b *ngIf="plan">{{ plan.changed | number }} teks</b>
+    </label>
+
+    <details *ngIf="plan?.examples?.length">
+      <summary>Contoh perubahan</summary>
+      <dl *ngFor="let e of plan!.examples">
+        <dt>Sebelum</dt><dd>{{ e.before }}</dd>
+        <dt>Sesudah</dt><dd>{{ e.after }}</dd>
+      </dl>
+    </details>
+
+    <div class="actions">
+      <button type="button" class="btn-secondary" (click)="apply()" [disabled]="loading || !hasChanges">
+        {{ loading ? 'Memproses...' : 'Terapkan pembersihan' }}
+      </button>
+      <span *ngIf="plan && hasChanges">Tersisa {{ plan.remaining | number }} dari {{ plan.total | number }} data. Data yang dibuang tidak bisa dikembalikan.</span>
+      <span *ngIf="plan && !hasChanges">Tidak ada yang perlu dibersihkan.</span>
+    </div>
+  </ng-container>
+
+  <p *ngIf="error" class="error" role="alert">{{ error }}</p>
+  <p class="auto">Huruf kecil, tanda baca, angka, stopword, dan stemming diproses otomatis saat model dilatih.</p>
+</section>

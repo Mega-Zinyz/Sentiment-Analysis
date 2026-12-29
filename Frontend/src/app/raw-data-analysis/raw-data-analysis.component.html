@@ -212,6 +212,9 @@
 
     <!-- STEP 2: Method Selection -->
     <div *ngIf="currentStep === 'method-selection'" class="method-selection-step">
+      <app-data-cleaning *ngIf="currentSession" [sessionId]="currentSession.session_id"
+                         (cleaned)="onDataCleaned($event)"></app-data-cleaning>
+
       <div class="method-selection-header">
         <h3>Pilih Metode Analisis</h3>
         <p class="step-description">
