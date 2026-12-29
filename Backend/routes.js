@@ -1,278 +1,141 @@
 const express = require('express');
-
-const router = express.Router();
-const { getTrainDataHandler, saveTrainDataHandler } = require('./routes/trainData');
-const { uploadTrainingDataHandler, getDatasetStatsHandler, upload } = require('./routes/uploadTrainingData');
-const { checkCredentialsHandler, configureCredentialsHandler, getCredentialsStatusHandler, deleteCredentialsHandler, validateCredentialsHandler } = require('./routes/apiConfig');
-
-// Authentication
-const { registerHandler, loginHandler, demoLoginHandler, logoutHandler, profileHandler } = require('./routes/auth');
 const { authenticateToken, requireAdmin, optionalAuth } = require('./middleware/auth');
 
-// Admin management
-const {
-  getSystemStatsHandler,
-  getUsersHandler,
-  toggleUserStatusHandler,
-  updateUserRoleHandler,
-  deleteUserHandler,
-  getUserAnalyticsHandler,
-  getSystemAnalyticsHandler,
-  getAuditLogsHandler,
-  getSuspiciousActivitiesHandler
-} = require('./routes/admin');
-
-// Analysis history management
-const {
-  getAnalysisHistoryHandler,
-  getAnalysisDetailsHandler,
-  deleteAnalysisHandler,
-  clearAnalysisHistoryHandler,
-  getAnalysisStatsHandler,
-  exportAnalysisExcelHandler,
-  getLatestModelMetricsHandler
-} = require('./routes/analysisHistory');
-
-// Analysis insights management
-const {
-  getAnalysisInsightsHandler
-} = require('./routes/analysisInsights');
-
-// External validation management
-const {
-  createValidationSampleHandler,
-  getValidationHandler,
-  submitValidationLabelHandler,
-  getValidationMetricsHandler,
-  resetValidationHandler
-} = require('./routes/analysisValidation');
-
-// Word libraries management
+const admin = require('./routes/admin');
+const history = require('./routes/analysisHistory');
+const insights = require('./routes/analysisInsights');
+const validation = require('./routes/analysisValidation');
+const apiConfig = require('./routes/apiConfig');
+const auth = require('./routes/auth');
+const cleaning = require('./routes/dataCleaning');
+const debug = require('./routes/debug');
+const inset = require('./routes/insetLabeling');
+const labeling = require('./routes/manualLabeling');
+const profile = require('./routes/profile');
+const rawDataSessions = require('./routes/rawDataSessions');
+const rawDataUpload = require('./routes/rawDataUpload');
+const sentiment = require('./routes/sentimentAnalysis');
+const sessions = require('./routes/sessions');
+const trainData = require('./routes/trainData');
+const trainingUpload = require('./routes/uploadTrainingData');
+const crawlerRouter = require('./routes/crawler');
+const crawlerCollectionsRouter = require('./routes/crawlerCollections');
+const errorLogRouter = require('./routes/errorLog');
 const wordLibrariesRouter = require('./routes/wordLibraries');
 
-// Debug routes (admin-only)
-const debugRouter = require('./routes/debug');
-
-// Profile management
-const {
-  getProfileHandler,
-  updateProfileHandler,
-  changePasswordHandler,
-  getApiCredentialsHandler,
-  updateApiCredentialsHandler,
-  deleteApiCredentialsHandler,
-  verifyXCredentialsHandler,
-  saveCookiesHandler,
-  getCookieStatusHandler,
-  deleteCookiesHandler
-} = require('./routes/profile');
-
-// Session management
-const {
-  getUserSessionsHandler,
-  revokeSessionHandler,
-  revokeOtherSessionsHandler,
-  getSessionStatsHandler,
-  cleanupSessionsHandler
-} = require('./routes/sessions');
-
+const router = express.Router();
+const adminOnly = [authenticateToken, requireAdmin];
 
 router.get('/', (req, res) => {
   res.send('Sentiment Analysis API is running.');
 });
 
-// Authentication routes (public)
-router.post('/auth/register', registerHandler);
-router.post('/auth/login', loginHandler);
-router.post('/auth/demo', demoLoginHandler);
-router.post('/auth/logout', logoutHandler);
-router.get('/auth/profile', authenticateToken, profileHandler);
+// ── Autentikasi ──────────────────────────────────────────────────────────
+router.post('/auth/register', auth.registerHandler);
+router.post('/auth/login', auth.loginHandler);
+router.post('/auth/demo', auth.demoLoginHandler);
+router.post('/auth/logout', auth.logoutHandler);
+router.get('/auth/profile', authenticateToken, auth.profileHandler);
 
-// Main functionality routes (require authentication)
+// ── Data latih ───────────────────────────────────────────────────────────
+router.get('/train-data', authenticateToken, trainData.getTrainDataHandler);
+router.post('/train-data', authenticateToken, trainData.saveTrainDataHandler);
+router.post('/upload-training-data', authenticateToken, trainingUpload.upload.single('csvFile'), trainingUpload.uploadTrainingDataHandler);
+router.get('/dataset-stats', authenticateToken, trainingUpload.getDatasetStatsHandler);
 
-// Training data CSV endpoints (require authentication)
-router.get('/train-data', authenticateToken, getTrainDataHandler);
-router.post('/train-data', authenticateToken, saveTrainDataHandler);
+// ── Konfigurasi API ──────────────────────────────────────────────────────
+router.get('/check-credentials', optionalAuth, apiConfig.checkCredentialsHandler);
+router.post('/validate-credentials', authenticateToken, apiConfig.validateCredentialsHandler);
+router.post('/configure-credentials', authenticateToken, apiConfig.configureCredentialsHandler);
+router.get('/credentials-status', optionalAuth, apiConfig.getCredentialsStatusHandler);
+router.delete('/credentials', authenticateToken, apiConfig.deleteCredentialsHandler);
 
-// Training data upload endpoints (require authentication)
-router.post('/upload-training-data', authenticateToken, upload.single('csvFile'), uploadTrainingDataHandler);
-router.get('/dataset-stats', authenticateToken, getDatasetStatsHandler);
+// ── Admin ────────────────────────────────────────────────────────────────
+router.get('/admin/stats', adminOnly, admin.getSystemStatsHandler);
+router.get('/admin/users', adminOnly, admin.getUsersHandler);
+router.get('/admin/users/:userId/analytics', adminOnly, admin.getUserAnalyticsHandler);
+router.get('/admin/analytics', adminOnly, admin.getSystemAnalyticsHandler);
+router.get('/admin/audit-logs', adminOnly, admin.getAuditLogsHandler);
+router.get('/admin/suspicious-activities', adminOnly, admin.getSuspiciousActivitiesHandler);
+router.put('/admin/users/:userId/status', adminOnly, admin.toggleUserStatusHandler);
+router.put('/admin/users/:userId/role', adminOnly, admin.updateUserRoleHandler);
+router.delete('/admin/users/:userId', adminOnly, admin.deleteUserHandler);
 
-// API Configuration endpoints (require authentication)
-router.get('/check-credentials', optionalAuth, checkCredentialsHandler);
-router.post('/validate-credentials', authenticateToken, validateCredentialsHandler);
-router.post('/configure-credentials', authenticateToken, configureCredentialsHandler);
-router.get('/credentials-status', optionalAuth, getCredentialsStatusHandler);
-router.delete('/credentials', authenticateToken, deleteCredentialsHandler);
+// ── Riwayat analisis ─────────────────────────────────────────────────────
+router.get('/analysis-history', authenticateToken, history.getAnalysisHistoryHandler);
+router.get('/analysis-history/stats', authenticateToken, history.getAnalysisStatsHandler);
+router.get('/analysis-history/latest-metrics', authenticateToken, history.getLatestModelMetricsHandler);
+router.get('/analysis-history/:analysisId/details', authenticateToken, history.getAnalysisDetailsHandler);
+router.get('/analysis-history/:analysisId/export/excel', authenticateToken, history.exportAnalysisExcelHandler);
+router.get('/analysis-history/:analysisId/insights', authenticateToken, insights.getAnalysisInsightsHandler);
+router.post('/analysis-history/:analysisId/validation/sample', authenticateToken, validation.createValidationSampleHandler);
+router.get('/analysis-history/:analysisId/validation', authenticateToken, validation.getValidationHandler);
+router.post('/analysis-history/:analysisId/validation/label', authenticateToken, validation.submitValidationLabelHandler);
+router.get('/analysis-history/:analysisId/validation/metrics', authenticateToken, validation.getValidationMetricsHandler);
+router.delete('/analysis-history/:analysisId/validation', authenticateToken, validation.resetValidationHandler);
+router.delete('/analysis-history/:analysisId', authenticateToken, history.deleteAnalysisHandler);
 
-// Admin endpoints (require admin role)
-router.get('/admin/stats', authenticateToken, requireAdmin, getSystemStatsHandler);
-router.get('/admin/users', authenticateToken, requireAdmin, getUsersHandler);
-router.get('/admin/users/:userId/analytics', authenticateToken, requireAdmin, getUserAnalyticsHandler);
-router.get('/admin/analytics', authenticateToken, requireAdmin, getSystemAnalyticsHandler);
-router.get('/admin/audit-logs', authenticateToken, requireAdmin, getAuditLogsHandler);
-router.get('/admin/suspicious-activities', authenticateToken, requireAdmin, getSuspiciousActivitiesHandler);
-router.put('/admin/users/:userId/status', authenticateToken, requireAdmin, toggleUserStatusHandler);
-router.put('/admin/users/:userId/role', authenticateToken, requireAdmin, updateUserRoleHandler);
-router.delete('/admin/users/:userId', authenticateToken, requireAdmin, deleteUserHandler);
+// ── Profil ───────────────────────────────────────────────────────────────
+router.get('/profile', authenticateToken, profile.getProfileHandler);
+router.put('/profile', authenticateToken, profile.updateProfileHandler);
+router.put('/profile/password', authenticateToken, profile.changePasswordHandler);
+router.get('/profile/api-credentials', authenticateToken, profile.getApiCredentialsHandler);
+router.put('/profile/api-credentials', authenticateToken, profile.updateApiCredentialsHandler);
+router.delete('/profile/api-credentials', authenticateToken, profile.deleteApiCredentialsHandler);
+router.post('/profile/api-credentials/verify', authenticateToken, profile.verifyXCredentialsHandler);
+router.post('/profile/cookies', authenticateToken, profile.saveCookiesHandler);
+router.get('/profile/cookies/status', authenticateToken, profile.getCookieStatusHandler);
+router.delete('/profile/cookies', authenticateToken, profile.deleteCookiesHandler);
 
-// Analysis history endpoints (require authentication)
-router.get('/analysis-history', authenticateToken, getAnalysisHistoryHandler);
-router.get('/analysis-history/stats', authenticateToken, getAnalysisStatsHandler);
-router.get('/analysis-history/latest-metrics', authenticateToken, getLatestModelMetricsHandler);
-router.get('/analysis-history/:analysisId/details', authenticateToken, getAnalysisDetailsHandler);
-router.get('/analysis-history/:analysisId/export/excel', authenticateToken, exportAnalysisExcelHandler);
-router.get('/analysis-history/:analysisId/insights', authenticateToken, getAnalysisInsightsHandler);
-router.post('/analysis-history/:analysisId/validation/sample', authenticateToken, createValidationSampleHandler);
-router.get('/analysis-history/:analysisId/validation', authenticateToken, getValidationHandler);
-router.post('/analysis-history/:analysisId/validation/label', authenticateToken, submitValidationLabelHandler);
-router.get('/analysis-history/:analysisId/validation/metrics', authenticateToken, getValidationMetricsHandler);
-router.delete('/analysis-history/:analysisId/validation', authenticateToken, resetValidationHandler);
-router.delete('/analysis-history/:analysisId', authenticateToken, deleteAnalysisHandler);
+// ── Sesi login ───────────────────────────────────────────────────────────
+router.get('/sessions', authenticateToken, sessions.getUserSessionsHandler);
+router.delete('/sessions/:sessionId', authenticateToken, sessions.revokeSessionHandler);
+router.delete('/sessions', authenticateToken, sessions.revokeOtherSessionsHandler);
 
-// Profile management endpoints (require authentication)
-router.get('/profile', authenticateToken, getProfileHandler);
-router.put('/profile', authenticateToken, updateProfileHandler);
-router.put('/profile/password', authenticateToken, changePasswordHandler);
-router.get('/profile/api-credentials', authenticateToken, getApiCredentialsHandler);
-router.put('/profile/api-credentials', authenticateToken, updateApiCredentialsHandler);
-router.delete('/profile/api-credentials', authenticateToken, deleteApiCredentialsHandler);
-router.post('/profile/api-credentials/verify', authenticateToken, verifyXCredentialsHandler);
-router.post('/profile/cookies', authenticateToken, saveCookiesHandler);
-router.get('/profile/cookies/status', authenticateToken, getCookieStatusHandler);
-router.delete('/profile/cookies', authenticateToken, deleteCookiesHandler);
+// ── Sesi login (admin) ───────────────────────────────────────────────────
+router.get('/admin/sessions/stats', adminOnly, sessions.getSessionStatsHandler);
+router.post('/admin/sessions/cleanup', adminOnly, sessions.cleanupSessionsHandler);
 
-// Session management endpoints (require authentication)
-router.get('/sessions', authenticateToken, getUserSessionsHandler);
-router.delete('/sessions/:sessionId', authenticateToken, revokeSessionHandler);
-router.delete('/sessions', authenticateToken, revokeOtherSessionsHandler);
+// ── Data mentah ──────────────────────────────────────────────────────────
+router.post('/raw-data/upload', authenticateToken, rawDataUpload.uploadRawDataHandler);
+router.post('/raw-data/upload-csv', authenticateToken, rawDataUpload.upload.single('csvFile'), rawDataUpload.uploadCsvFileHandler);
+router.post('/raw-data/upload-excel', authenticateToken, rawDataUpload.uploadExcel.single('excelFile'), rawDataUpload.uploadExcelFileHandler);
+router.get('/raw-data/sessions', authenticateToken, rawDataSessions.getSessionsHandler);
+router.get('/raw-data/session/:sessionId', authenticateToken, rawDataSessions.getSessionDataHandler);
+router.get('/raw-data/view/:sessionId', authenticateToken, rawDataSessions.viewSessionDataHandler);
+router.get('/raw-data/progress/:sessionId', authenticateToken, rawDataSessions.getUploadProgressHandler);
+router.post('/raw-data/clean/:sessionId', authenticateToken, cleaning.cleanSessionHandler);
+router.delete('/raw-data/session/:sessionId', authenticateToken, rawDataSessions.deleteSessionHandler);
+router.put('/raw-data/item/:itemId', authenticateToken, rawDataSessions.updateRawDataItemHandler);
+router.delete('/raw-data/item/:itemId', authenticateToken, rawDataSessions.deleteRawDataItemHandler);
 
-// Admin session management (require admin role)
-router.get('/admin/sessions/stats', authenticateToken, requireAdmin, getSessionStatsHandler);
-router.post('/admin/sessions/cleanup', authenticateToken, requireAdmin, cleanupSessionsHandler);
+// ── Pelabelan manual ─────────────────────────────────────────────────────
+router.get('/raw-data/labeling/:sessionId', authenticateToken, labeling.getLabelingDataHandler);
+router.post('/raw-data/labeling/:sessionId', authenticateToken, labeling.submitLabelsHandler);
+router.post('/raw-data/labeling/:sessionId/reset', authenticateToken, labeling.resetLabelsHandler);
+router.get('/raw-data/training-summary/:sessionId', authenticateToken, labeling.getTrainingSummaryHandler);
+router.delete('/raw-data/labeling/:sessionId/:itemId', authenticateToken, labeling.removeLabelHandler);
 
-// Raw data processing endpoints (require authentication)
-const {
-  uploadRawDataHandler,
-  uploadCsvFileHandler,
-  upload: uploadCsv,
-  uploadExcelFileHandler,
-  uploadExcel,
-  getSessionsHandler,
-  getSessionDataHandler,
-  getUploadProgressHandler,
-  deleteSessionHandler,
-  viewSessionDataHandler,
-  updateRawDataItemHandler,
-  deleteRawDataItemHandler
-} = require('./routes/rawDataUpload');
-const { cleanSessionHandler } = require('./routes/dataCleaning');
+// ── Pelabelan otomatis InSet ─────────────────────────────────────────────
+router.post('/raw-data/auto-label/:sessionId', authenticateToken, inset.autoLabelHandler);
+router.post('/raw-data/relabel/:sessionId', authenticateToken, inset.relabelHandler);
+router.get('/raw-data/label-distribution/:sessionId', authenticateToken, inset.getLabelDistributionHandler);
 
-const { 
-  getLabelingDataHandler, 
-  submitLabelsHandler, 
-  getTrainingSummaryHandler, 
-  removeLabelHandler,
-  resetLabelsHandler 
-} = require('./routes/manualLabeling');
+// ── Analisis sentimen ────────────────────────────────────────────────────
+router.post('/raw-data/analyze/:sessionId', authenticateToken, sentiment.analyzeSentimentHandler);
+router.get('/raw-data/analyze/:sessionId/progress', authenticateToken, sentiment.getSentimentProgressHandler);
+router.post('/raw-data/analyze-with-library', authenticateToken, sentiment.analyzeWithLibraryHandler);
+router.get('/raw-data/library-progress/:progressKey', authenticateToken, sentiment.getLibraryAnalysisProgressHandler);
+router.post('/raw-data/cancel-library-analysis/:progressKey', authenticateToken, sentiment.cancelLibraryAnalysisHandler);
+router.get('/raw-data/results/:sessionId', authenticateToken, sentiment.getAnalysisResultsHandler);
+router.get('/raw-data/export/:sessionId', authenticateToken, sentiment.exportResultsHandler);
 
-const {
-  analyzeSentimentHandler,
-  getAnalysisResultsHandler: getRawDataAnalysisResultsHandler,
-  getSentimentProgressHandler,
-  exportResultsHandler,
-  analyzeWithLibraryHandler,
-  getLibraryAnalysisProgressHandler,
-  cancelLibraryAnalysisHandler
-} = require('./routes/sentimentAnalysis');
-
-const {
-  autoLabelHandler,
-  relabelHandler,
-  getLabelDistributionHandler
-} = require('./routes/insetLabeling');
-
-// Raw data upload and management
-router.post('/raw-data/upload', authenticateToken, uploadRawDataHandler);
-router.post('/raw-data/upload-csv', authenticateToken, uploadCsv.single('csvFile'), uploadCsvFileHandler);
-router.post('/raw-data/upload-excel', authenticateToken, uploadExcel.single('excelFile'), uploadExcelFileHandler);
-router.get('/raw-data/sessions', authenticateToken, getSessionsHandler);
-router.get('/raw-data/session/:sessionId', authenticateToken, getSessionDataHandler);
-router.get('/raw-data/view/:sessionId', authenticateToken, viewSessionDataHandler);
-router.get('/raw-data/progress/:sessionId', authenticateToken, getUploadProgressHandler);
-router.post('/raw-data/clean/:sessionId', authenticateToken, cleanSessionHandler);
-router.delete('/raw-data/session/:sessionId', authenticateToken, deleteSessionHandler);
-
-// Raw data item CRUD
-router.put('/raw-data/item/:itemId', authenticateToken, updateRawDataItemHandler);
-router.delete('/raw-data/item/:itemId', authenticateToken, deleteRawDataItemHandler);
-
-// Manual labeling
-router.get('/raw-data/labeling/:sessionId', authenticateToken, getLabelingDataHandler);
-router.post('/raw-data/labeling/:sessionId', authenticateToken, submitLabelsHandler);
-router.post('/raw-data/labeling/:sessionId/reset', authenticateToken, resetLabelsHandler);
-router.get('/raw-data/training-summary/:sessionId', authenticateToken, getTrainingSummaryHandler);
-router.delete('/raw-data/labeling/:sessionId/:itemId', authenticateToken, removeLabelHandler);
-
-// InSet auto-labeling
-router.post('/raw-data/auto-label/:sessionId', authenticateToken, autoLabelHandler);
-router.post('/raw-data/relabel/:sessionId', authenticateToken, relabelHandler);
-router.get('/raw-data/label-distribution/:sessionId', authenticateToken, getLabelDistributionHandler);
-
-// Sentiment analysis
-router.post('/raw-data/analyze/:sessionId', authenticateToken, analyzeSentimentHandler);
-router.get('/raw-data/analyze/:sessionId/progress', authenticateToken, getSentimentProgressHandler);
-router.post('/raw-data/analyze-with-library', authenticateToken, analyzeWithLibraryHandler);
-router.get('/raw-data/library-progress/:progressKey', authenticateToken, getLibraryAnalysisProgressHandler);
-router.post('/raw-data/cancel-library-analysis/:progressKey', authenticateToken, cancelLibraryAnalysisHandler);
-router.get('/raw-data/results/:sessionId', authenticateToken, getRawDataAnalysisResultsHandler);
-router.get('/raw-data/export/:sessionId', authenticateToken, exportResultsHandler);
-
-// Word libraries management
+// ── Pustaka kata, crawler, debug, dan log error ─────────────────────────
 router.use('/word-libraries', authenticateToken, wordLibrariesRouter);
-
-// Manual debug log entry for authenticated users
-const fs = require('fs');
-const path = require('path');
-
-// Route: POST /api/debug/manual-log
-// Authenticated users can write a manual test entry to the failed_tweets.log
-router.post('/debug/manual-log', authenticateToken, async (req, res) => {
-  try {
-    const user = req.user || { id: null, username: null };
-    const payload = req.body || {};
-
-    const logsDir = path.join(__dirname, '..', 'logs');
-    try { fs.mkdirSync(logsDir, { recursive: true }); } catch (_) {}
-    const failedLogPath = path.join(logsDir, 'failed_tweets.log');
-
-    const record = {
-      when: new Date().toISOString(),
-      triggeredBy: { id: user.userId || user.id || null, username: user.username || null },
-      reason: 'manual_test',
-      payload
-    };
-
-    fs.appendFileSync(failedLogPath, JSON.stringify(record) + '\n');
-
-    res.json({ success: true, recorded: true });
-  } catch (error) {
-    console.error('Failed to write manual debug log:', error && error.stack ? error.stack : error);
-    res.status(500).json({ success: false, error: error?.message || String(error) });
-  }
-});
-
-// Debug endpoints - restrict to authenticated admins in mounting below
-router.use('/debug', authenticateToken, requireAdmin, debugRouter);
-
-// Crawler endpoints (require authentication)
-const crawlerRouter = require('./routes/crawler');
-const crawlerCollectionsRouter = require('./routes/crawlerCollections');
+router.post('/debug/manual-log', authenticateToken, debug.manualLogHandler); // sebelum router khusus admin
+router.use('/debug', adminOnly, debug.router);
 router.use('/crawler/collections', authenticateToken, crawlerCollectionsRouter);
 router.use('/crawler', authenticateToken, crawlerRouter);
-
-// Error logging (no auth required for frontend error reporting)
-const errorLogRouter = require('./routes/errorLog');
-router.use('/error-log', errorLogRouter);
+router.use('/error-log', errorLogRouter); // publik: frontend melapor sebelum login
 
 module.exports = router;

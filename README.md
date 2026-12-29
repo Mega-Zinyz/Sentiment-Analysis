@@ -136,13 +136,12 @@ sentimen_analisis/
 │   ├── index.js                  # Entry point server
 │   ├── routes.js                 # Aggregator semua route
 │   ├── routes/                   # Handler endpoint API
-│   ├── middleware/                # JWT auth & RBAC
+│   ├── middleware/               # Login & peran, CORS, rate limit, penanganan error
 │   ├── utils/                    # Worker pool, job queue, logger, enkripsi
 │   ├── python/                   # Script Python sentiment analysis
 │   ├── crawlers/                 # Playwright crawler
-│   ├── config/                   # Koneksi database
-│   ├── docs/                     # SQL schema
-│   ├── scripts/                  # Setup & maintenance
+│   ├── config/                   # Koneksi database & Socket.IO
+│   ├── scripts/                  # Skema database, kamus InSet, reset database
 │   └── test/
 │       ├── *.test.js             # Unit test (Node.js Test Runner)
 │       └── postman/              # API test suite (Postman/Newman)

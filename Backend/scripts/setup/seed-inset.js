@@ -3,8 +3,7 @@
  * Seed InSet Lexicon (Indonesia Sentiment Lexicon) into word_library_words.
  *
  * Prerequisites:
- *   1. Run migration first:
- *        node Backend/scripts/migration/add-inset-columns.js
+ *   1. Database schema created (automatic when the backend starts, or `npm run db:setup`)
  *   2. Download InSet TSV files from https://github.com/fajri91/InSet
  *      and place them at:
  *        Backend/data/inset_positive.tsv
