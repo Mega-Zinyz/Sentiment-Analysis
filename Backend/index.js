@@ -13,7 +13,7 @@ const { initDatabase } = require('./config/mysql-database');
 const SessionManager = require('./utils/sessionManager');
 const logger = require('./utils/logger');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'your-super-secret-jwt-key-change-in-production';
+const JWT_SECRET = require('./utils/jwtSecret');
 
 const app = express();
 // Nginx (jaringan Docker/privat) meneruskan IP asli lewat X-Forwarded-For. Tanpa ini

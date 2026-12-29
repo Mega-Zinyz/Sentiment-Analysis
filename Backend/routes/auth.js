@@ -6,7 +6,7 @@ const AuditLogger = require('../utils/auditLogger');
 const { withRetry } = require('../utils/requestGuard');
 const { DEMO_TTL_HOURS, isDemoEnabled, isDemoEmail, createDemoAccount } = require('../utils/demoAccount');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'your-super-secret-jwt-key-change-in-production';
+const JWT_SECRET = require('../utils/jwtSecret');
 const JWT_EXPIRES_IN = '7d';
 
 // Register new user

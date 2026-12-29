@@ -46,7 +46,6 @@ async function resetDatabase() {
     tables.forEach(t => console.log(`  - ${Object.values(t)[0]}`));
 
     console.log('\n✅ Database reset complete!');
-    console.log('Login: admin / admin123');
   } finally {
     await connection.end();
   }

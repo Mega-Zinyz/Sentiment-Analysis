@@ -13,6 +13,7 @@
  */
 
 const mysql = require('mysql2/promise');
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 
 // ---------------------------------------------------------------------------
@@ -469,13 +470,16 @@ const seedDefaultData = async (db) => {
   const [rows] = await db.execute('SELECT id FROM users WHERE username = ?', ['admin']);
 
   if (rows.length === 0) {
-    const hash = await bcrypt.hash('admin123', 10);
+    const password = process.env.ADMIN_PASSWORD || crypto.randomBytes(9).toString('base64url');
+    const hash = await bcrypt.hash(password, 10);
     await db.execute(
       'INSERT INTO users (username, email, password_hash, role, is_active) VALUES (?, ?, ?, ?, ?)',
       ['admin', 'admin@sentimentanalysis.com', hash, 'admin', true]
     );
 
-    console.log('✅ Default admin user created (password: admin123)');
+    console.log(process.env.ADMIN_PASSWORD
+      ? '✅ Akun admin dibuat dengan ADMIN_PASSWORD dari .env'
+      : `✅ Akun admin dibuat. Password (hanya ditampilkan sekali): ${password}`);
   }
 };
 
@@ -518,7 +522,6 @@ const runSetup = async () => {
 
     await conn.end();
     console.log('\n✅ Setup complete!');
-    console.log('Login: admin / admin123');
   } catch (error) {
     console.error('❌ Setup failed:', error.message);
 

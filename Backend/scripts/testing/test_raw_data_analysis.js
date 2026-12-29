@@ -40,7 +40,7 @@ class RawDataAnalysisTest {
       console.log('🔐 Logging in...');
       const response = await axios.post(`${BASE_URL}/auth/login`, {
         username: 'admin',
-        password: 'admin123'
+        password: process.env.ADMIN_PASSWORD
       });
       
       this.token = response.data.token;

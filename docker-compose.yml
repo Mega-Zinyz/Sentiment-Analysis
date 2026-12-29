@@ -7,10 +7,10 @@ services:
     env_file:
       - .env
     environment:
-      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-h4gg4102}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?isi DB_ROOT_PASSWORD di file .env}
       MYSQL_DATABASE: ${DB_NAME:-sentiment_analysis}
-      MYSQL_USER: ${DB_USER:-Logius}
-      MYSQL_PASSWORD: ${DB_PASSWORD:-maret1990}
+      MYSQL_USER: ${DB_USER:-sentiment_user}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?isi DB_PASSWORD di file .env}
     ports:
       - "127.0.0.1:3306:3306"
     volumes:
@@ -51,12 +51,12 @@ services:
       PORT: ${PORT:-5000}
       DB_HOST: mysql
       DB_PORT: 3306
-      DB_USER: ${DB_USER:-Logius}
-      DB_PASSWORD: ${DB_PASSWORD:-maret1990}
+      DB_USER: ${DB_USER:-sentiment_user}
+      DB_PASSWORD: ${DB_PASSWORD:?isi DB_PASSWORD di file .env}
       DB_NAME: ${DB_NAME:-sentiment_analysis}
-      JWT_SECRET: ${JWT_SECRET:-1mmortalwithinfinitelife}
-      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-N3verdi3}
-      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-https://31.97.108.201,http://31.97.108.201}
+      JWT_SECRET: ${JWT_SECRET:?isi JWT_SECRET di file .env}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?isi ENCRYPTION_KEY di file .env}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       REDIS_HOST: redis
       REDIS_PORT: 6379

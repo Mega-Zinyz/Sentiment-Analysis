@@ -44,17 +44,17 @@ Aplikasi web full-stack untuk analisis sentimen teks berbahasa Indonesia. Dibang
 
 ```bash
 # 1. Clone repository
-git clone https://github.com/Mega-Zinyz/Sentiment-Analisis-Full-Stack.git
-cd Sentiment-Analisis-Full-Stack
+git clone https://github.com/Mega-Zinyz/Sentiment-Analysis.git
+cd Sentiment-Analysis
 
 # 2. Salin file environment
 cp .env.example .env
 cp Backend/.env.example Backend/.env
 
-# 3. Edit nilai secret di .env (JWT_SECRET, ENCRYPTION_KEY, DB_PASSWORD)
+# 3. Edit nilai secret di .env (JWT_SECRET, ENCRYPTION_KEY, DB_PASSWORD, DB_ROOT_PASSWORD, ADMIN_PASSWORD)
 
 # 4. Jalankan semua service
-docker-compose up -d
+docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build
 ```
 
 Setelah berhasil, akses:
@@ -111,6 +111,9 @@ NODE_ENV=production
 # Security — WAJIB diganti sebelum deploy
 JWT_SECRET=ganti-dengan-random-string-panjang
 ENCRYPTION_KEY=ganti-dengan-hex-64-karakter
+
+# Akun "admin" pertama. Kosong = acak, ditampilkan sekali di log backend
+ADMIN_PASSWORD=
 
 # CORS
 ALLOWED_ORIGINS=http://localhost

@@ -2,11 +2,7 @@ const jwt = require('jsonwebtoken');
 const { getDb } = require('../config/mysql-database');
 const { isBlockedForDemo } = require('../utils/demoAccount');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'your-super-secret-jwt-key-change-in-production';
-
-// Debug JWT secret on startup
-console.log('🔑 JWT_SECRET configured:', JWT_SECRET ? 'Yes' : 'No');
-console.log('🔑 JWT_SECRET length:', JWT_SECRET ? JWT_SECRET.length : 0);
+const JWT_SECRET = require('../utils/jwtSecret');
 
 // Track which users have been logged (so we only log once per session)
 const loggedUsers = new Set();
