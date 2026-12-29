@@ -18,24 +18,11 @@
 'use strict';
 
 const { getDb } = require('../config/mysql-database');
+const { scoreTweet } = require('../utils/insetScore');
 
 const INSET_LIBRARY_NAME = 'InSet Lexicon';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
-
-/**
- * Tokenise clean_text for InSet lookup.
- * clean_text at this point is URL-stripped + whitespace-normalised but NOT
- * Sastrawi-stemmed (stemming happens inside Python at train time).
- * We lowercase and strip non-alpha; min token length = 2 chars.
- */
-function tokenise(text) {
-  if (!text) return [];
-  return text.toLowerCase()
-    .replace(/[^a-z\s]/g, ' ')
-    .split(/\s+/)
-    .filter(w => w.length >= 2);
-}
 
 /**
  * Load the InSet system library into a Map<word, {sentiment, weight}>.
@@ -67,30 +54,6 @@ async function loadLexicon(db) {
   }
 
   return { lexicon, wordCount: rows.length, libraryId };
-}
-
-/**
- * Score a single tweet text against the loaded lexicon.
- * Returns { score, matchedTokens }.
- * positive word → +weight, negative word → −weight.
- */
-function scoreTweet(text, lexicon) {
-  const tokens = tokenise(text);
-  let score         = 0;
-  let matchedTokens = 0;
-
-  for (const token of tokens) {
-    const entry = lexicon.get(token);
-    if (!entry) continue;
-    if (entry.sentiment === 'positive') {
-      score += entry.weight;
-    } else if (entry.sentiment === 'negative') {
-      score -= entry.weight;
-    }
-    matchedTokens++;
-  }
-
-  return { score, matchedTokens };
 }
 
 /**
@@ -135,9 +98,7 @@ async function bulkUpdateScoresAndLabels(db, userId, scored) {
  * Does NOT touch is_training_sample.
  *
  * Response includes coverage info (how many tweets had ≥1 lexicon match).
- * Note on negation: words like "tidak" are NOT in the lexicon (they are
- * Indonesian stopwords removed during Python preprocessing) so negation is
- * not handled — document as a limitation.
+ * Negasi ("tidak bagus") ditangani di utils/insetScore.js.
  */
 async function autoLabelHandler(req, res) {
   try {

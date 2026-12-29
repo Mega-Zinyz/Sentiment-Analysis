@@ -1,0 +1,21 @@
+{
+  "keterangan": "Aturan negasi untuk pelabelan InSet (utils/insetScore.js) dan model (python/text_model.py).",
+  "negators": {
+    "tidak": "tidak", "tak": "tidak", "tdk": "tidak", "ga": "tidak", "gak": "tidak", "gk": "tidak",
+    "ngga": "tidak", "nggak": "tidak", "enggak": "tidak", "engga": "tidak", "ndak": "tidak", "kagak": "tidak",
+    "bukan": "bukan", "bkn": "bukan",
+    "belum": "belum", "blm": "belum", "blum": "belum",
+    "jangan": "jangan", "jgn": "jangan",
+    "kurang": "kurang", "krg": "kurang"
+  },
+  "fillers": [
+    "ada", "akan", "bisa", "dapat", "mau", "ingin", "perlu", "harus", "pernah", "sudah", "lagi",
+    "terlalu", "begitu", "sangat", "lebih", "selalu", "benar", "juga", "yang", "ini", "itu", "lah", "pun"
+  ],
+  "notNegation": [
+    "tidak hanya", "tidak cuma", "tidak saja", "tidak sekadar", "tidak sekedar",
+    "bukan hanya", "bukan cuma", "bukan saja", "bukan sekadar", "bukan sekedar",
+    "kurang lebih"
+  ],
+  "maxFillers": 2
+}

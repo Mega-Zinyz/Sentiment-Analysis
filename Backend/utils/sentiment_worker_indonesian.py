@@ -1,198 +1,52 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Persistent sentiment analysis worker with Indonesian language support.
+Worker prediksi yang tetap hidup di antara permintaan.
+Pembersihan teks dan modelnya sama persis dengan yang dievaluasi (python/text_model.py).
 
-This worker uses:
-- Sastrawi for Indonesian stemming
-- Indonesian stopwords
-- TF-IDF with bigrams for better context
-
-Protocol:
-- Input: JSON line with {"type": "predict", "training_data": [...], "texts": [...]}
-- Output: JSON line with {"type": "result", "predictions": [...]}
-- Control: {"type": "shutdown"} to gracefully exit
+Protokol (satu JSON per baris):
+- Masuk:  {"type": "predict", "training_data": [{"text", "label"}], "texts": [...]}
+- Keluar: {"type": "result", "predictions": [{"label", "confidence"}]}
+- {"type": "shutdown"} untuk berhenti
 """
 
-import sys
 import json
-import re
-import warnings
-from functools import lru_cache
-from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.naive_bayes import MultinomialNB
-from sklearn.pipeline import Pipeline
+import os
+import sys
 
-# Suppress warnings
-warnings.filterwarnings('ignore')
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'python'))
 
-# Try to import Sastrawi for Indonesian stemming
-try:
-    from Sastrawi.Stemmer.StemmerFactory import StemmerFactory
-    sastrawi_available = True
-    factory = StemmerFactory()
-    stemmer = factory.create_stemmer()
-except ImportError:
-    sastrawi_available = False
-    stemmer = None
+from text_model import predict_texts, preprocess_text, train_model
 
-# Enhanced Indonesian stopwords
-INDONESIAN_STOPWORDS = set([
-    'yang', 'dan', 'di', 'ke', 'dari', 'ini', 'itu', 'untuk', 'dengan', 'pada', 
-    'adalah', 'atau', 'juga', 'tidak', 'sudah', 'karena', 'jadi', 'oleh', 'sebagai', 
-    'akan', 'dalam', 'bagi', 'lebih', 'lagi', 'agar', 'supaya', 'sehingga', 
-    'sebelum', 'sesudah', 'setelah', 'tanpa', 'selama', 'seluruh', 'semua', 'saja', 
-    'masih', 'telah', 'bahwa', 'atas', 'antara', 'mereka', 'kami', 'kita', 'anda', 
-    'saya', 'aku', 'dia', 'ia', 'kau', 'mu', 'ku', 'nya', 'pun', 'lah', 'punya', 
-    'apa', 'siapa', 'bagaimana', 'mengapa', 'dimana', 'kapan', 'berapa', 'dapat', 
-    'bisa', 'harus', 'boleh', 'mau', 'ingin', 'perlu', 'ada', 'buat', 'guna', 
-    'terhadap', 'kepada', 'tentang', 'seperti', 'hingga', 'sebab', 'dg', 'dgn', 
-    'rt', 'via', 'amp', 'co', 'id', 'com', 'www', 'http', 'https'
-])
 
 class IndonesianSentimentWorker:
     def __init__(self):
         self.pipeline = None
         self.trained_on = None
-        self.use_sastrawi = sastrawi_available
         self.ready_sent = False
-        
-        # Log capabilities to stderr (not stdout to avoid interfering with protocol)
-        print(json.dumps({
-            "sastrawi_available": sastrawi_available
-        }), file=sys.stderr, flush=True)
-        
-    def clean_text(self, text):
-        """Basic text cleaning"""
-        if not isinstance(text, str):
-            return ""
-        
-        # Convert to lowercase
-        text = text.lower()
-        
-        # Remove URLs
-        text = re.sub(r'http\S+|www\S+|https\S+', '', text, flags=re.MULTILINE)
-        
-        # Remove mentions and hashtags (keep the text)
-        text = re.sub(r'@\w+', '', text)
-        text = re.sub(r'#(\w+)', r'\1', text)
-        
-        # Remove RT markers
-        text = re.sub(r'\brt\b', '', text)
-        
-        # Remove extra whitespace
-        text = re.sub(r'\s+', ' ', text).strip()
-        
-        return text
-    
-    def remove_stopwords(self, text):
-        """Remove Indonesian stopwords"""
-        words = text.split()
-        filtered = [w for w in words if w.lower() not in INDONESIAN_STOPWORDS and len(w) > 2]
-        return ' '.join(filtered)
-    
-    def stem_text(self, text):
-        """Apply Indonesian stemming"""
-        if self.use_sastrawi and text:
-            try:
-                return stemmer.stem(text)
-            except Exception as e:
-                print(json.dumps({"type": "warning", "message": f"Stemming error: {e}"}), file=sys.stderr, flush=True)
-                return text
-        return text
-    
-    # Teks latih sering diprediksi ulang (mode InSet), jadi stemming cukup sekali per teks.
-    @lru_cache(maxsize=50000)
-    def preprocess_text(self, text):
-        """Complete preprocessing pipeline (balanced speed & accuracy)"""
-        # Step 1: Basic cleaning
-        text = self.clean_text(text)
-        if not text:
-            return ""
-        
-        # Step 2: Fast stopword removal 
-        text = self.remove_stopwords(text)
-        
-        # Step 3: Indonesian stemming (KEEP - important for accuracy!)
-        text = self.stem_text(text)
-        
-        # Step 4: Final cleanup
-        text = re.sub(r'[^a-zA-Z\s]', '', text)
-        text = re.sub(r'\s+', ' ', text).strip()
-        
-        return text
-    
+
     def train_model(self, training_data):
-        """Train the sentiment model"""
         self.trained_on = None
-        try:
-            if not training_data or len(training_data) < 3:
-                raise ValueError(f"Insufficient training data: {len(training_data) if training_data else 0} samples")
-            
-            # Extract and preprocess
-            texts = []
-            labels = []
-            
-            for item in training_data:
-                if not isinstance(item, dict) or 'text' not in item or 'label' not in item:
-                    continue
-                
-                processed = self.preprocess_text(item['text'])
-                if processed:
-                    texts.append(processed)
-                    labels.append(item['label'])
-            
-            if len(texts) < 3:
-                raise ValueError(f"Insufficient valid texts: {len(texts)}")
-            
-            # Create pipeline with Indonesian-optimized settings (balanced)
-            self.pipeline = Pipeline([
-                ('tfidf', TfidfVectorizer(
-                    max_features=3000,  # Balanced: 3000 features
-                    ngram_range=(1, 2),  # Include bigrams for accuracy
-                    min_df=1,
-                    max_df=0.95,
-                    sublinear_tf=True
-                )),
-                ('nb', MultinomialNB(alpha=0.1))
-            ])
-            
-            # Train
-            self.pipeline.fit(texts, labels)
-            self.trained_on = training_data
-            
-            return True
-            
-        except Exception as e:
-            print(json.dumps({"type": "error", "message": f"Training error: {str(e)}"}), file=sys.stderr, flush=True)
-            raise
-    
+        texts, labels = [], []
+        for item in training_data or []:
+            if not isinstance(item, dict) or 'text' not in item or 'label' not in item:
+                continue
+            processed = preprocess_text(item['text'])
+            if processed:
+                texts.append(processed)
+                labels.append(item['label'].strip().lower())
+
+        if len(texts) < 3:
+            raise ValueError(f"Insufficient training data: {len(texts)} samples")
+
+        self.pipeline = train_model(texts, labels)
+        self.trained_on = training_data
+
     def predict(self, texts):
-        """Predict sentiment for texts"""
         if self.trained_on is None:
             raise RuntimeError("Model not trained")
-        
-        # Preprocess all texts
-        processed_texts = [self.preprocess_text(text) for text in texts]
-        
-        # Handle empty texts
-        processed_texts = [text if text else "unknown" for text in processed_texts]
-        
-        # Predict
-        predictions = self.pipeline.predict(processed_texts)
-        probabilities = self.pipeline.predict_proba(processed_texts)
-        
-        # Format results
-        results = []
-        for pred, proba in zip(predictions, probabilities):
-            confidence = float(max(proba))
-            results.append({
-                "label": str(pred),
-                "confidence": round(confidence, 4)
-            })
-        
-        return results
-    
+        return predict_texts(self.pipeline, texts)
+
     def process_message(self, message):
         """Process a single message"""
         try:
