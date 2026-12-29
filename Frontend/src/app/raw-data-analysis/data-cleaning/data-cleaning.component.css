@@ -1,0 +1,17 @@
+.cleaning { margin-bottom: 24px; padding: 20px 24px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+h3 { margin: 0 0 12px; font-size: 1.1rem; }
+p { margin: 0 0 12px; }
+.option { display: flex; align-items: flex-start; gap: 12px; margin: 0; padding: 10px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.option input { width: auto; margin: 4px 0 0; }
+.option span { flex: 1; color: var(--ink); }
+.option small { display: block; font-size: 0.9rem; color: var(--muted); }
+.option b { white-space: nowrap; font-variant-numeric: tabular-nums; }
+details { margin-top: 12px; }
+summary { cursor: pointer; color: var(--accent); }
+dl { display: grid; grid-template-columns: 80px minmax(0, 1fr); gap: 4px 12px; margin: 12px 0 0; }
+dt { color: var(--muted); }
+dd { margin: 0; overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 16px 0 12px; color: var(--muted); }
+.done { color: var(--pos); }
+.error { color: var(--neg); }
+.auto { margin: 0; font-size: 0.9rem; color: var(--muted); }

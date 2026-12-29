@@ -21,17 +21,17 @@ export class LandingComponent {
 
   // Hasil nyata dari Backend/data/demo_seed.json, disalin agar halaman ini
   // tetap tampil lengkap walaupun backend sedang mati.
-  readonly total = 1000;
+  readonly total = 2392;
   readonly distribution = [
-    { key: 'pos', label: 'Positif', count: 521 },
-    { key: 'neg', label: 'Negatif', count: 429 },
-    { key: 'neu', label: 'Netral', count: 50 }
+    { key: 'pos', label: 'Positif', count: 1284 },
+    { key: 'neg', label: 'Negatif', count: 991 },
+    { key: 'neu', label: 'Netral', count: 117 }
   ];
   readonly samples = [
-    { text: 'Kompetisi Karya Tulis Ilmiah Mahasiswa “Membangun Visi Indonesia Emas 2045”', key: 'pos', label: 'Positif', confidence: 87 },
-    { text: 'Coba bahas potensi besar demografi bangsa menuju Indonesia emas 2045.', key: 'pos', label: 'Positif', confidence: 82 },
-    { text: 'Ini progres menuju Indonesia Emas 2045 atau gimana? regresi?', key: 'neg', label: 'Negatif', confidence: 83 },
-    { text: 'indonesia emas 2045 indonesia kena penyakit gula 2045', key: 'neg', label: 'Negatif', confidence: 84 }
+    { text: 'Kompetisi Karya Tulis Ilmiah Mahasiswa “Membangun Visi Indonesia Emas 2045”', key: 'pos', label: 'Positif', confidence: 55 },
+    { text: 'Coba bahas potensi besar demografi bangsa menuju Indonesia emas 2045.', key: 'pos', label: 'Positif', confidence: 75 },
+    { text: 'Ini progres menuju Indonesia Emas 2045 atau gimana? regresi?', key: 'neg', label: 'Negatif', confidence: 50 },
+    { text: 'indonesia emas 2045 indonesia kena penyakit gula 2045', key: 'neg', label: 'Negatif', confidence: 73 }
   ];
 
   startDemo() {

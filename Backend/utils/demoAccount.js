@@ -8,6 +8,7 @@
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const { getDb } = require('../config/mysql-database');
+const { maskCoarseWords } = require('./textCleaning');
 
 const DEMO_EMAIL_DOMAIN = '@demo.invalid';
 const DEMO_TTL_HOURS = 6;
@@ -66,7 +67,9 @@ async function createDemoAccount() {
       `INSERT INTO raw_twitter_data
        (user_id, session_id, collected_via, raw_data, clean_text, sentiment_label,
         predicted_sentiment, prediction_confidence, inset_score) VALUES ?`,
-      [seed.items.map(item => [userId, sessionId, 'manual', ...item])]
+      [seed.items.map(([rawData, cleanText, ...result]) => (
+        [userId, sessionId, 'manual', maskCoarseWords(rawData), maskCoarseWords(cleanText), ...result]
+      ))]
     );
     await conn.execute(
       `INSERT INTO analysis_history

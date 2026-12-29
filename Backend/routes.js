@@ -166,6 +166,7 @@ const {
   updateRawDataItemHandler,
   deleteRawDataItemHandler
 } = require('./routes/rawDataUpload');
+const { cleanSessionHandler } = require('./routes/dataCleaning');
 
 const { 
   getLabelingDataHandler, 
@@ -199,6 +200,7 @@ router.get('/raw-data/sessions', authenticateToken, getSessionsHandler);
 router.get('/raw-data/session/:sessionId', authenticateToken, getSessionDataHandler);
 router.get('/raw-data/view/:sessionId', authenticateToken, viewSessionDataHandler);
 router.get('/raw-data/progress/:sessionId', authenticateToken, getUploadProgressHandler);
+router.post('/raw-data/clean/:sessionId', authenticateToken, cleanSessionHandler);
 router.delete('/raw-data/session/:sessionId', authenticateToken, deleteSessionHandler);
 
 // Raw data item CRUD

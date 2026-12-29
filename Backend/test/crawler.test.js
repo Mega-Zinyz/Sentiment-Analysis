@@ -31,7 +31,7 @@ test('parseSearchTimeline keeps full long text and skips ads', () => {
   const tweets = parseSearchTimeline({ data: { search_by_raw_query: { search_timeline: { timeline: { instructions: [{ entries }] } } } } });
   assert.deepEqual(tweets.map((t) => [t.id, t.text]), [['1', 'teks panjang utuh'], ['3', 'pendek <3']]);
   assert.equal(tweets[0].created_at, '2023-12-04T14:38:54.000Z');
-  assert.deepEqual(parseSearchTimeline({ errors: [] }), []);
+  assert.equal(parseSearchTimeline({ errors: [] }), null);
 });
 
 test('crawling without a session fails before opening a browser', async () => {
@@ -69,9 +69,11 @@ test('browser crawl against a fake X page', async (t) => {
       assert.equal(reason, 'exhausted');
       assert.equal(saved.length, 80);
     }),
-    t.test('reads the page itself without gaps when the API format is unknown', async () => {
-      const { saved } = await crawl(fakeX({ tweets: makeTweets(100), api: 'Berubah' }), 100);
+    t.test('reads the page itself without gaps when the data format is unknown', async () => {
+      const tweets = makeTweets(100);
+      const { saved } = await crawl(fakeX({ tweets, readable: false }), 100);
       assert.equal(saved.length, 100);
+      assert.deepEqual([saved[0].text, saved[0].likes, saved[0].created_at], ['Tweet nomor 0 & isinya', 3, new Date(tweets[0].time).toISOString()]);
     }),
     t.test('waits for the rate limit to reset and then carries on', async () => {
       const messages = [];
@@ -92,6 +94,16 @@ test('browser crawl against a fake X page', async (t) => {
       const second = await crawl(fakeX({ tweets }), 60, { knownIds: first.saved.map((x) => x.id), resumeUntil: first.saved.state.resumeUntil });
       const ids = new Set([...first.saved, ...second.saved].map((x) => x.id));
       assert.equal(ids.size, 100);
+    }),
+    t.test('reports a search without results right away', async () => {
+      const { reason, saved } = await crawl(fakeX({}), 20, { resultTimeoutMs: 60000 });
+      assert.deepEqual([reason, saved.length], ['exhausted', 0]);
+    }),
+    t.test('tells a changed page apart from a dead session', async () => {
+      const changed = await crawl(fakeX({ html: '<a href="/home">Home</a>' }), 20);
+      assert.deepEqual([changed.error.code, changed.error.retryable], ['FORMAT_CHANGED', false]);
+      const dead = await crawl(fakeX({ html: '<script>if (location.pathname === "/search") location = "/i/jf/onboarding/web?mode=login"</script>' }), 20);
+      assert.equal(dead.error.code, 'LOGIN_REQUIRED');
     }),
     t.test('stops when cancelled', async () => {
       let saved = 0;
