@@ -1,7 +1,7 @@
 const express = require('express');
 const { authenticateToken, requireAdmin, optionalAuth } = require('./middleware/auth');
 
-const admin = require('./routes/admin');
+const adminRouter = require('./routes/admin');
 const history = require('./routes/analysisHistory');
 const insights = require('./routes/analysisInsights');
 const validation = require('./routes/analysisValidation');
@@ -51,15 +51,7 @@ router.get('/credentials-status', optionalAuth, apiConfig.getCredentialsStatusHa
 router.delete('/credentials', authenticateToken, apiConfig.deleteCredentialsHandler);
 
 // ── Admin ────────────────────────────────────────────────────────────────
-router.get('/admin/stats', adminOnly, admin.getSystemStatsHandler);
-router.get('/admin/users', adminOnly, admin.getUsersHandler);
-router.get('/admin/users/:userId/analytics', adminOnly, admin.getUserAnalyticsHandler);
-router.get('/admin/analytics', adminOnly, admin.getSystemAnalyticsHandler);
-router.get('/admin/audit-logs', adminOnly, admin.getAuditLogsHandler);
-router.get('/admin/suspicious-activities', adminOnly, admin.getSuspiciousActivitiesHandler);
-router.put('/admin/users/:userId/status', adminOnly, admin.toggleUserStatusHandler);
-router.put('/admin/users/:userId/role', adminOnly, admin.updateUserRoleHandler);
-router.delete('/admin/users/:userId', adminOnly, admin.deleteUserHandler);
+router.use('/admin', adminOnly, adminRouter);
 
 // ── Riwayat analisis ─────────────────────────────────────────────────────
 router.get('/analysis-history', authenticateToken, history.getAnalysisHistoryHandler);

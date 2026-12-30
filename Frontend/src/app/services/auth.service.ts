@@ -1,7 +1,7 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { BehaviorSubject, Observable, of } from 'rxjs';
-import { map, catchError } from 'rxjs/operators';
+import { map, catchError, tap } from 'rxjs/operators';
 import { environment } from '../../environments/environment';
 
 export interface User {
@@ -50,47 +50,42 @@ export class AuthService {
     return this.userRole === 'admin';
   }
 
+  /** Penanda acak untuk browser ini, supaya login ulang mengganti sesi lama dan tidak menumpuk. */
+  private get deviceId(): string {
+    let id = localStorage.getItem('deviceId');
+    if (!id) {
+      id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+      localStorage.setItem('deviceId', id);
+    }
+    return id;
+  }
+
+  private storeSession({ user, token }: AuthResponse): void {
+    localStorage.setItem('currentUser', JSON.stringify(user));
+    localStorage.setItem('token', token);
+    this.currentUserSubject.next(user);
+  }
+
   register(username: string, email: string, password: string): Observable<AuthResponse> {
     return this.http.post<AuthResponse>(`${this.apiUrl}/api/auth/register`, {
       username,
       email,
-      password
-    }).pipe(
-      map(response => {
-        // Store user details and token in local storage
-        localStorage.setItem('currentUser', JSON.stringify(response.user));
-        localStorage.setItem('token', response.token);
-        this.currentUserSubject.next(response.user);
-        return response;
-      })
-    );
+      password,
+      deviceId: this.deviceId
+    }).pipe(tap((response) => this.storeSession(response)));
   }
 
   login(username: string, password: string): Observable<AuthResponse> {
     return this.http.post<AuthResponse>(`${this.apiUrl}/api/auth/login`, {
       username,
-      password
-    }).pipe(
-      map(response => {
-        // Store user details and token in local storage
-        localStorage.setItem('currentUser', JSON.stringify(response.user));
-        localStorage.setItem('token', response.token);
-        this.currentUserSubject.next(response.user);
-        return response;
-      })
-    );
+      password,
+      deviceId: this.deviceId
+    }).pipe(tap((response) => this.storeSession(response)));
   }
 
   /** Membuat akun demo sementara dan langsung masuk. */
   startDemo(): Observable<AuthResponse> {
-    return this.http.post<AuthResponse>(`${this.apiUrl}/api/auth/demo`, {}).pipe(
-      map(response => {
-        localStorage.setItem('currentUser', JSON.stringify(response.user));
-        localStorage.setItem('token', response.token);
-        this.currentUserSubject.next(response.user);
-        return response;
-      })
-    );
+    return this.http.post<AuthResponse>(`${this.apiUrl}/api/auth/demo`, { deviceId: this.deviceId }).pipe(tap((response) => this.storeSession(response)));
   }
 
   logout(): Observable<any> {

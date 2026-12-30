@@ -194,7 +194,12 @@ sentimen_analisis/
 | `POST` | `/api/raw-data/analyze/:sessionId` | Jalankan analisis sentimen |
 | `GET`  | `/api/raw-data/results/:sessionId` | Ambil hasil analisis |
 | `GET`  | `/api/analysis-history` | Riwayat analisis user |
-| `GET`  | `/api/admin/stats` | Statistik sistem (Admin) |
+| `GET`  | `/api/admin/stats` | Ringkasan sistem, akun demo dihitung terpisah (Admin) |
+| `GET` `POST` | `/api/admin/users` | Daftar dan pembuatan pengguna (Admin) |
+| `PUT`  | `/api/admin/users/:id/status`, `/role` | Aktif/nonaktif dan peran (Admin) |
+| `POST` | `/api/admin/users/:id/reset-password` | Kata sandi sementara (Admin) |
+| `GET`  | `/api/admin/crawler-jobs` | Job crawl semua pengguna (Admin) |
+| `GET`  | `/api/admin/audit-logs` | Catatan aktivitas (Admin) |
 | `GET`  | `/health` | Health check |
 
 ---

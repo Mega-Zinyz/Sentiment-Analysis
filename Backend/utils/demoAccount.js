@@ -105,5 +105,5 @@ async function cleanupDemoAccounts() {
 }
 
 module.exports = {
-  DEMO_TTL_HOURS, isDemoEnabled, isDemoEmail, isBlockedForDemo, createDemoAccount, cleanupDemoAccounts
+  DEMO_EMAIL_DOMAIN, DEMO_TTL_HOURS, isDemoEnabled, isDemoEmail, isBlockedForDemo, createDemoAccount, cleanupDemoAccounts
 };

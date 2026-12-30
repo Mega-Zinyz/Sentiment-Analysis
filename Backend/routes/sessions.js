@@ -4,21 +4,9 @@ const AuditLogger = require('../utils/auditLogger');
 // Get user's active sessions
 const getUserSessionsHandler = async (req, res) => {
   try {
-    const sessions = await SessionManager.getUserActiveSessions(req.user.userId);
-    
-    // Hide sensitive token data
-    const safeSessions = sessions.map(session => ({
-      id: session.id,
-      created_at: session.created_at,
-      expires_at: session.expires_at,
-      status: session.status
-    }));
-    
-    res.json({
-      success: true,
-      sessions: safeSessions,
-      total: safeSessions.length
-    });
+    const currentToken = req.headers.authorization?.split(' ')[1];
+    const sessions = await SessionManager.getUserActiveSessions(req.user.userId, currentToken);
+    res.json({ success: true, sessions, total: sessions.length });
   } catch (error) {
     console.error('❌ Error getting user sessions:', error);
     res.status(500).json({ error: 'Failed to get sessions' });

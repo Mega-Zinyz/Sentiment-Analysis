@@ -1,13 +1,15 @@
 const bcrypt = require('bcryptjs');
-const jwt = require('jsonwebtoken');
-const { v4: uuidv4 } = require('uuid');
 const { getDb } = require('../config/mysql-database');
 const AuditLogger = require('../utils/auditLogger');
 const { withRetry } = require('../utils/requestGuard');
 const { DEMO_TTL_HOURS, isDemoEnabled, isDemoEmail, createDemoAccount } = require('../utils/demoAccount');
+const SessionManager = require('../utils/sessionManager');
 
-const JWT_SECRET = require('../utils/jwtSecret');
-const JWT_EXPIRES_IN = '7d';
+const SESSION_HOURS = 7 * 24;
+
+const startSession = (req, user, ttlHours = SESSION_HOURS) => SessionManager.startSession(user, {
+  ttlHours, deviceId: req.body?.deviceId, userAgent: req.get('User-Agent')
+});
 
 // Register new user
 const registerHandler = async (req, res) => {
@@ -51,22 +53,8 @@ const registerHandler = async (req, res) => {
 
     const userId = result.insertId;
 
-    // Auto-login: issue a JWT + session immediately, matching what loginHandler
-    // returns, since the frontend stores response.token/response.user right
-    // after registration and relies on AuthGuard letting the user straight in.
-    const token = jwt.sign(
-      { userId, username, role: 'user' },
-      JWT_SECRET,
-      { expiresIn: JWT_EXPIRES_IN }
-    );
-
-    const sessionId = uuidv4();
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-
-    await db.execute(
-      'INSERT INTO user_sessions (id, user_id, token, expires_at, created_at) VALUES (?, ?, ?, ?, NOW())',
-      [sessionId, userId, token, expiresAt]
-    );
+    // Langsung masuk setelah mendaftar; frontend menyimpan token dari respons ini.
+    const token = await startSession(req, { id: userId, username, role: 'user' });
 
     console.log('✅ User registered successfully:', username);
     await AuditLogger.logAuthEvent(userId, 'AUTH_REGISTER_SUCCESS', req.ip, req.get('User-Agent'));
@@ -144,31 +132,13 @@ const loginHandler = async (req, res) => {
       return res.status(401).json({ error: 'Invalid username or password' });
     }
 
-    console.log('Password is valid. Generating token...');
-    const token = jwt.sign(
-      { userId: user.id, username: user.username, role: user.role },
-      JWT_SECRET,
-      { expiresIn: JWT_EXPIRES_IN }
-    );
-    console.log('Token generated.');
-
-    console.log('Saving session to database...');
-    const sessionId = uuidv4();
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-
-    await withRetry(async () => {
-      return db.execute(
-        'INSERT INTO user_sessions (id, user_id, token, expires_at, created_at) VALUES (?, ?, ?, ?, NOW())',
-        [sessionId, user.id, token, expiresAt]
-      );
-    }, {
+    const token = await withRetry(() => startSession(req, user), {
       retries: 2,
       baseDelayMs: 400,
       shouldRetry: (error) => /ECONNRESET|ETIMEDOUT|deadlock|timeout|temporar/i.test(error.message || ''),
       logger: console,
       operationName: 'session insert'
     });
-    console.log('Session saved.');
 
     console.log('✅ User logged in successfully:', username);
     await AuditLogger.logAuthEvent(user.id, 'AUTH_LOGIN_SUCCESS', req.ip, req.get('User-Agent'));
@@ -198,15 +168,7 @@ const demoLoginHandler = async (req, res) => {
 
   try {
     const user = await createDemoAccount();
-    const token = jwt.sign(
-      { userId: user.id, username: user.username, role: user.role },
-      JWT_SECRET,
-      { expiresIn: `${DEMO_TTL_HOURS}h` }
-    );
-    await getDb().execute(
-      'INSERT INTO user_sessions (id, user_id, token, expires_at, created_at) VALUES (?, ?, ?, ?, NOW())',
-      [uuidv4(), user.id, token, new Date(Date.now() + DEMO_TTL_HOURS * 60 * 60 * 1000)]
-    );
+    const token = await startSession(req, user, DEMO_TTL_HOURS);
     await AuditLogger.logAuthEvent(user.id, 'AUTH_DEMO_LOGIN', req.ip, req.get('User-Agent'));
     res.status(201).json({ success: true, message: 'Demo dimulai', token, user });
   } catch (error) {

@@ -298,7 +298,10 @@
                 <div class="session-info">
                   <div class="session-status">
                     <span class="status-indicator" [class]="'status-' + session.status"></span>
-                    <span class="status-text">{{ session.status | statusLabel }}</span>
+                    <span class="status-text">{{ session.device }}</span>
+                    @if (session.current) {
+                      <span class="current-badge">Perangkat ini</span>
+                    }
                   </div>
                   <div class="session-details">
                     <div class="session-created">
@@ -309,15 +312,17 @@
                     </div>
                   </div>
                 </div>
-                <div class="session-actions">
-                  <button
-                    type="button"
-                    class="btn btn-danger btn-sm"
-                    (click)="revokeSession(session.id)"
-                    [disabled]="sessionsLoading">
-                    Cabut
-                  </button>
-                </div>
+                @if (!session.current) {
+                  <div class="session-actions">
+                    <button
+                      type="button"
+                      class="btn btn-danger btn-sm"
+                      (click)="revokeSession(session.id)"
+                      [disabled]="sessionsLoading">
+                      Cabut
+                    </button>
+                  </div>
+                }
               </div>
             }
           </div>

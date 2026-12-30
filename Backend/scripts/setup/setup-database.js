@@ -62,6 +62,8 @@ const TABLE_DEFINITIONS = [
     id         VARCHAR(255) PRIMARY KEY,
     user_id    INT NOT NULL,
     token      TEXT NOT NULL,
+    device_id  VARCHAR(64) NULL,
+    user_agent VARCHAR(255) NULL,
     expires_at TIMESTAMP NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
@@ -416,6 +418,8 @@ const ensureSchema = async (db) => {
   await addCol('user_api_credentials', 'x_cookies', 'LONGTEXT');
   await dropCol('user_api_credentials', 'x_username');
   await dropCol('user_api_credentials', 'x_password');
+  await addCol('user_sessions', 'device_id', 'VARCHAR(64) NULL');
+  await addCol('user_sessions', 'user_agent', 'VARCHAR(255) NULL');
   await addCol('crawler_jobs', 'since_date', 'DATE NULL');
   await addCol('crawler_jobs', 'until_date', 'DATE NULL');
   // MODIFY COLUMN is safe to run repeatedly (enum extension only)

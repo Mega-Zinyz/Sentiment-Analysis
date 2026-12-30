@@ -475,6 +475,15 @@
   font-size: 0.9rem;
 }
 
+.current-badge {
+  padding: 2px 8px;
+  border-radius: 5px;
+  background: var(--pos-50);
+  color: var(--pos-700);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
 .session-details {
   font-size: 0.85rem;
   color: var(--muted);

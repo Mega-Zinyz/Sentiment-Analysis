@@ -1,9 +1,13 @@
 # Backend .dockerignore
 node_modules
 npm-debug.log
-.env
-.env.local
-*.log
+**/.env*
+**/*.log
+logs
+temp
+uploads
+test
+**/__pycache__
 .git
 .gitignore
 *.md

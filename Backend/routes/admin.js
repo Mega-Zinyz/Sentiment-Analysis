@@ -1,419 +1,292 @@
+/** Dasbor admin: ringkasan, pengguna, antrean crawler, dan catatan aktivitas. Semua rute khusus admin. */
+const crypto = require('crypto');
+const bcrypt = require('bcryptjs');
+const express = require('express');
 const { getDb } = require('../config/mysql-database');
+const AuditLogger = require('../utils/auditLogger');
+const { DEMO_EMAIL_DOMAIN, isDemoEmail } = require('../utils/demoAccount');
+const { deviceLabel } = require('../utils/deviceLabel');
+const { cancelCrawlJob, stopAllJobs } = require('../utils/job-queue');
+const { routeHandler } = require('../utils/routeHandler');
 
-// Get system statistics
-const getSystemStatsHandler = async (req, res) => {
-  try {
-    const db = getDb();
-    // Get total users
-    const [totalUsersRows] = await db.execute('SELECT COUNT(*) as count FROM users');
-    const totalUsers = totalUsersRows[0].count;
+const router = express.Router();
 
-    // Get total analyses
-    const [totalAnalysesRows] = await db.execute('SELECT COUNT(*) as count FROM analysis_history');
-    const totalAnalyses = totalAnalysesRows[0].count;
+const ROLES = ['user', 'admin'];
+const LOGIN_ACTIONS = "'AUTH_LOGIN_SUCCESS', 'AUTH_REGISTER_SUCCESS', 'AUTH_DEMO_LOGIN'";
+const DEMO_PATTERN = `%${DEMO_EMAIL_DOMAIN}`;
 
-    // Get total word libraries (training data)
-    const [totalWordLibrariesRows] = await db.execute('SELECT COUNT(*) as count FROM word_libraries');
-    const totalWordLibraries = totalWordLibrariesRows[0].count;
+const fail = (res, status, error) => res.status(status).json({ success: false, error });
 
-    res.json({
-      totalUsers,
-      totalAnalyses,
-      totalWordLibraries
-    });
-  } catch (error) {
-    console.error('Get system stats error:', error);
-    res.status(500).json({ error: 'Failed to get system statistics' });
+/** Kata sandi sementara; hanya hash-nya yang disimpan. */
+const temporaryPassword = () => crypto.randomBytes(9).toString('base64url');
+
+const audit = (req, action, metadata) => AuditLogger.logCredentialAccess(
+  req.user.userId, action, req.ip, req.get('User-Agent'), metadata
+);
+
+/** LIMIT/OFFSET tidak bisa berupa parameter, jadi dipastikan bilangan bulat di sini. */
+function pageOf(query, limit) {
+  const page = Math.max(1, parseInt(query.page, 10) || 1);
+  return { page, clause: `LIMIT ${limit} OFFSET ${(page - 1) * limit}` };
+}
+
+const where = (conditions) => (conditions.length ? `WHERE ${conditions.join(' AND ')}` : '');
+
+// ── Ringkasan ───────────────────────────────────────────────────────────────
+
+/** GET /stats — akun demo dan isinya dihitung terpisah. */
+router.get('/stats', routeHandler('Gagal memuat ringkasan', async (req, res) => {
+  const [[stats]] = await getDb().execute(
+    `SELECT
+       (SELECT COUNT(*) FROM users WHERE email NOT LIKE ?) AS users,
+       (SELECT COUNT(*) FROM users WHERE email LIKE ?) AS demoAccounts,
+       (SELECT COUNT(*) FROM analysis_history h JOIN users u ON u.id = h.user_id WHERE u.email NOT LIKE ?) AS analyses,
+       (SELECT COUNT(*) FROM crawler_tweets) AS tweets,
+       (SELECT COUNT(*) FROM crawler_jobs WHERE status IN ('queued', 'processing')) AS activeJobs`,
+    [DEMO_PATTERN, DEMO_PATTERN, DEMO_PATTERN]
+  );
+  res.json({ success: true, stats });
+}));
+
+// ── Pengguna ────────────────────────────────────────────────────────────────
+
+/** GET /users?search=&role=&account=real|demo&page= */
+router.get('/users', routeHandler('Gagal memuat pengguna', async (req, res) => {
+  const limit = 10;
+  const { page, clause } = pageOf(req.query, limit);
+  const search = String(req.query.search || '').trim();
+  const conditions = [`u.email ${req.query.account === 'demo' ? '' : 'NOT'} LIKE ?`];
+  const params = [DEMO_PATTERN];
+  if (search) {
+    conditions.push('(u.username LIKE ? OR u.email LIKE ?)');
+    params.push(`%${search}%`, `%${search}%`);
   }
-};
-
-// Get all users with pagination and filtering
-const getUsersHandler = async (req, res) => {
-  try {
-    const db = getDb();
-
-    // Coerce and validate pagination params
-    const rawPage = req.query.page;
-    const rawLimit = req.query.limit;
-    const page = Number.isInteger(Number(rawPage)) ? parseInt(rawPage, 10) : 1;
-    const limit = Number.isInteger(Number(rawLimit)) ? Math.min(parseInt(rawLimit, 10), 100) : 10; // cap limit to 100
-    const offset = Math.max(0, (page - 1) * limit);
-
-    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
-    const role = typeof req.query.role === 'string' ? req.query.role : undefined;
-    const isActiveRaw = req.query.isActive;
-
-    // Build dynamic query
-    let whereConditions = [];
-    let params = [];
-
-    if (search) {
-      whereConditions.push('(username LIKE ? OR email LIKE ?)');
-      params.push(`%${search}%`, `%${search}%`);
-    }
-
-    if (role && role !== 'all') {
-      whereConditions.push('role = ?');
-      params.push(role);
-    }
-
-    if (typeof isActiveRaw !== 'undefined' && isActiveRaw !== 'all') {
-      // Accept 'true'|'false'|'1'|'0'
-      const lowered = String(isActiveRaw).toLowerCase();
-      const isActive = lowered === 'true' || lowered === '1' ? 1 : 0;
-      whereConditions.push('is_active = ?');
-      params.push(isActive);
-    }
-
-    const whereClause = whereConditions.length > 0 ? 'WHERE ' + whereConditions.join(' AND ') : '';
-
-    // Get total count
-    const countQuery = `SELECT COUNT(*) as count FROM users ${whereClause}`;
-    const [totalUsersRows] = await db.execute(countQuery, params);
-    const totalUsers = totalUsersRows[0] ? totalUsersRows[0].count : 0;
-
-    // Get users (interpolate validated numeric LIMIT/OFFSET to avoid prepared-statement issues)
-    const query = `
-      SELECT id, username, email, role, is_active, created_at, updated_at 
-      FROM users ${whereClause}
-      ORDER BY created_at DESC 
-      LIMIT ${limit} OFFSET ${offset}
-    `;
-
-    let users = [];
-    try {
-      const [rows] = await db.execute(query, params);
-      users = rows;
-    } catch (sqlError) {
-      // Ensure params are serializable in logs
-      let safeParams;
-      try {
-        safeParams = JSON.stringify(params);
-      } catch (e) {
-        safeParams = String(params);
-      }
-      console.error(`SQL error in getUsersHandler: ${sqlError.message} | query: ${query} | params: ${safeParams}`);
-      throw sqlError; // rethrow to be caught by outer catch
-    }
-
-    res.json({
-      users,
-      totalUsers,
-      totalPages: Math.ceil(totalUsers / limit) || 0,
-      currentPage: page
-    });
-  } catch (error) {
-    console.error('Get users error:', error);
-    res.status(500).json({ error: 'Failed to get users' });
+  if (ROLES.includes(req.query.role)) {
+    conditions.push('u.role = ?');
+    params.push(req.query.role);
   }
-};
 
-// Toggle user active status
-const toggleUserStatusHandler = async (req, res) => {
-  try {
-    const db = getDb();
-    const { userId } = req.params;
-    const { isActive } = req.body;
+  const db = getDb();
+  const [[{ total }]] = await db.execute(`SELECT COUNT(*) AS total FROM users u ${where(conditions)}`, params);
+  const [users] = await db.execute(
+    `SELECT u.id, u.username, u.email, u.role, u.is_active, u.created_at,
+            (SELECT COUNT(*) FROM analysis_history WHERE user_id = u.id) AS analyses,
+            (SELECT COUNT(*) FROM user_sessions WHERE user_id = u.id AND expires_at > NOW()) AS sessions,
+            (SELECT MAX(created_at) FROM audit_logs WHERE user_id = u.id AND action IN (${LOGIN_ACTIONS})) AS last_login
+     FROM users u ${where(conditions)}
+     ORDER BY u.created_at DESC, u.id DESC ${clause}`,
+    params
+  );
+  res.json({
+    success: true,
+    users: users.map((user) => ({ ...user, is_active: Boolean(user.is_active), is_self: user.id === req.user.userId })),
+    total,
+    page,
+    totalPages: Math.max(1, Math.ceil(total / limit))
+  });
+}));
 
-    await db.execute('UPDATE users SET is_active = ? WHERE id = ?', [isActive ? 1 : 0, userId]);
-
-    res.json({ success: true, message: 'User status updated successfully' });
-  } catch (error) {
-    console.error('Toggle user status error:', error);
-    res.status(500).json({ error: 'Failed to update user status' });
+/** POST /users { username, email, role } — kata sandi sementara dikirim sekali di respons ini. */
+router.post('/users', routeHandler('Gagal membuat pengguna', async (req, res) => {
+  const username = String(req.body.username || '').trim();
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const { role = 'user' } = req.body;
+  if (!/^\S{3,50}$/.test(username)) return fail(res, 400, 'Nama pengguna harus 3 sampai 50 karakter tanpa spasi.');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 100 || isDemoEmail(email)) {
+    return fail(res, 400, 'Alamat email tidak valid.');
   }
-};
+  if (!ROLES.includes(role)) return fail(res, 400, 'Peran tidak dikenal.');
 
-// Update user role
-const updateUserRoleHandler = async (req, res) => {
+  const password = temporaryPassword();
   try {
-    const db = getDb();
-    const { userId } = req.params;
-    const { role } = req.body;
-
-    // Prevent demoting the last admin
-    if (role !== 'admin') {
-      const [adminCountRows] = await db.execute('SELECT COUNT(*) as count FROM users WHERE role = "admin" AND is_active = 1');
-      const adminCount = adminCountRows[0].count;
-
-      if (adminCount <= 1) {
-        return res.status(400).json({ error: 'Cannot demote the last active admin' });
-      }
-    }
-
-    await db.execute('UPDATE users SET role = ? WHERE id = ?', [role, userId]);
-
-    res.json({ success: true, message: 'User role updated successfully' });
+    await getDb().execute(
+      'INSERT INTO users (username, email, password_hash, role, is_active) VALUES (?, ?, ?, ?, TRUE)',
+      [username, email, await bcrypt.hash(password, 10), role]
+    );
   } catch (error) {
-    console.error('Update user role error:', error);
-    res.status(500).json({ error: 'Failed to update user role' });
+    if (error.code === 'ER_DUP_ENTRY') return fail(res, 409, 'Nama pengguna atau email sudah dipakai.');
+    throw error;
   }
-};
+  await audit(req, 'ADMIN_USER_CREATED', { target: username, role });
+  res.status(201).json({ success: true, username, password });
+}));
 
-// Delete user
-const deleteUserHandler = async (req, res) => {
+/**
+ * Muat pengguna sasaran ke `req.target`. Akun sendiri ditolak: admin tidak bisa mengunci dirinya,
+ * sehingga selalu tersisa minimal satu admin aktif.
+ */
+async function loadTarget(req, res, next) {
   try {
-    const db = getDb();
-    const { userId } = req.params;
-
-    // Check if user exists and get role
-    const [userRows] = await db.execute('SELECT role FROM users WHERE id = ?', [userId]);
-    const user = userRows.length > 0 ? userRows[0] : null;
-
-    if (user && user.role === 'admin') {
-      const [adminCountRows] = await db.execute('SELECT COUNT(*) as count FROM users WHERE role = "admin" AND is_active = 1 AND id != ?', [userId]);
-      const adminCount = adminCountRows[0].count;
-
-      if (adminCount < 1) {
-        return res.status(400).json({ error: 'Cannot delete the last active admin' });
-      }
-    }
-
-    // Begin transaction by deleting related data first
-    try {
-      // Delete related data
-      await db.execute('DELETE FROM analysis_history WHERE user_id = ?', [userId]);
-      
-      // Delete user word libraries (cascades to words and samples)
-      await db.execute('DELETE FROM word_libraries WHERE user_id = ?', [userId]);
-      
-      // Delete user API credentials
-      await db.execute('DELETE FROM user_api_credentials WHERE user_id = ?', [userId]);
-      
-      // Delete user sessions
-      await db.execute('DELETE FROM user_sessions WHERE user_id = ?', [userId]);
-      
-      // Finally delete the user
-      await db.execute('DELETE FROM users WHERE id = ?', [userId]);
-
-      res.json({ success: true, message: 'User deleted successfully' });
-    } catch (deleteError) {
-      console.error('Delete user transaction error:', deleteError);
-      res.status(500).json({ error: 'Failed to delete user completely' });
-    }
+    const [[target]] = await getDb().execute(
+      'SELECT id, username, email, role FROM users WHERE id = ?', [req.params.userId]
+    );
+    if (!target) return fail(res, 404, 'Pengguna tidak ditemukan.');
+    if (target.id === req.user.userId) return fail(res, 400, 'Akun Anda sendiri diatur lewat halaman Profil.');
+    req.target = target;
+    next();
   } catch (error) {
-    console.error('Delete user error:', error);
-    res.status(500).json({ error: 'Failed to delete user' });
+    next(error);
   }
+}
+
+const endSessions = async (userId) => {
+  const [result] = await getDb().execute('DELETE FROM user_sessions WHERE user_id = ?', [userId]);
+  return result.affectedRows;
 };
 
-// Get user analytics
-const getUserAnalyticsHandler = async (req, res) => {
-  try {
-    const db = getDb();
-    const { userId } = req.params;
-
-    // Get user basic info
-    const [userRows] = await db.execute('SELECT username, email, role, created_at FROM users WHERE id = ?', [userId]);
-    if (userRows.length === 0) {
-      return res.status(404).json({ error: 'User not found' });
-    }
-    const user = userRows[0];
-
-    // Get analysis count
-    const [analysisCountRows] = await db.execute('SELECT COUNT(*) as count FROM analysis_history WHERE user_id = ?', [userId]);
-    const analysisCount = analysisCountRows[0].count;
-
-    // Get word libraries count
-    const [wordLibrariesCountRows] = await db.execute('SELECT COUNT(*) as count FROM word_libraries WHERE user_id = ?', [userId]);
-    const wordLibrariesCount = wordLibrariesCountRows[0].count;
-
-    // Get recent analyses
-    const [recentAnalyses] = await db.execute(`
-      SELECT keyword, tweet_count, dataset_used, created_at 
-      FROM analysis_history 
-      WHERE user_id = ? 
-      ORDER BY created_at DESC 
-      LIMIT 5
-    `, [userId]);
-
-    res.json({
-      user,
-      analysisCount,
-      wordLibrariesCount,
-      recentAnalyses
-    });
-  } catch (error) {
-    console.error('Get user analytics error:', error);
-    res.status(500).json({ error: 'Failed to get user analytics' });
+/** PUT /users/:userId/status { isActive } — menonaktifkan juga mengakhiri sesi dan job crawl-nya. */
+router.put('/users/:userId/status', loadTarget, routeHandler('Gagal mengubah status', async (req, res) => {
+  const { id, username } = req.target;
+  const { isActive } = req.body;
+  if (typeof isActive !== 'boolean') return fail(res, 400, 'Status tidak valid.');
+  await getDb().execute('UPDATE users SET is_active = ? WHERE id = ?', [isActive, id]);
+  if (!isActive) {
+    await endSessions(id);
+    await stopAllJobs(id, 'admin');
   }
+  await audit(req, isActive ? 'ADMIN_USER_ACTIVATED' : 'ADMIN_USER_DEACTIVATED', { target: username });
+  res.json({ success: true });
+}));
+
+/** PUT /users/:userId/role { role } */
+router.put('/users/:userId/role', loadTarget, routeHandler('Gagal mengubah peran', async (req, res) => {
+  const { id, username, email } = req.target;
+  const { role } = req.body;
+  if (!ROLES.includes(role)) return fail(res, 400, 'Peran tidak dikenal.');
+  // Akun demo dibuat pengunjung anonim, jadi tidak boleh mendapat hak admin.
+  if (isDemoEmail(email)) return fail(res, 400, 'Peran akun demo tidak bisa diubah.');
+  await getDb().execute('UPDATE users SET role = ? WHERE id = ?', [role, id]);
+  await audit(req, 'ADMIN_ROLE_CHANGED', { target: username, role });
+  res.json({ success: true });
+}));
+
+/** POST /users/:userId/reset-password — kata sandi sementara dikirim sekali; semua sesinya diakhiri. */
+router.post('/users/:userId/reset-password', loadTarget, routeHandler('Gagal mengatur ulang kata sandi', async (req, res) => {
+  const { id, username, email } = req.target;
+  if (isDemoEmail(email)) return fail(res, 400, 'Akun demo tidak memakai kata sandi.');
+  const password = temporaryPassword();
+  await getDb().execute('UPDATE users SET password_hash = ? WHERE id = ?', [await bcrypt.hash(password, 10), id]);
+  await endSessions(id);
+  await audit(req, 'ADMIN_PASSWORD_RESET', { target: username });
+  res.json({ success: true, username, password });
+}));
+
+/** DELETE /users/:userId/sessions — keluarkan pengguna dari semua perangkat. */
+router.delete('/users/:userId/sessions', loadTarget, routeHandler('Gagal mengakhiri sesi', async (req, res) => {
+  const ended = await endSessions(req.target.id);
+  await audit(req, 'ADMIN_SESSIONS_ENDED', { target: req.target.username, ended });
+  res.json({ success: true, ended });
+}));
+
+/** DELETE /users/:userId — semua datanya ikut terhapus lewat ON DELETE CASCADE. */
+router.delete('/users/:userId', loadTarget, routeHandler('Gagal menghapus pengguna', async (req, res) => {
+  await stopAllJobs(req.target.id, 'admin');
+  await getDb().execute('DELETE FROM users WHERE id = ?', [req.target.id]);
+  await audit(req, 'ADMIN_USER_DELETED', { target: req.target.username });
+  res.json({ success: true });
+}));
+
+/** DELETE /demo-accounts */
+router.delete('/demo-accounts', routeHandler('Gagal menghapus akun demo', async (req, res) => {
+  const [{ affectedRows: deleted }] = await getDb().execute('DELETE FROM users WHERE email LIKE ?', [DEMO_PATTERN]);
+  await audit(req, 'ADMIN_DEMO_CLEARED', { deleted });
+  res.json({ success: true, deleted });
+}));
+
+// ── Crawler ─────────────────────────────────────────────────────────────────
+
+/** GET /crawler-jobs?status=active&page= — job semua pengguna, yang berjalan lebih dulu. */
+router.get('/crawler-jobs', routeHandler('Gagal memuat job crawler', async (req, res) => {
+  const limit = 15;
+  const { page, clause } = pageOf(req.query, limit);
+  const filter = req.query.status === 'active' ? "WHERE j.status IN ('queued', 'processing')" : '';
+  const db = getDb();
+  const [[{ total }]] = await db.execute(`SELECT COUNT(*) AS total FROM crawler_jobs j ${filter}`);
+  const [jobs] = await db.execute(
+    `SELECT j.job_id, j.keyword, j.status, j.collected_count, j.target_count, j.created_at,
+            DATE_FORMAT(j.since_date, '%Y-%m-%d') AS since_date, DATE_FORMAT(j.until_date, '%Y-%m-%d') AS until_date,
+            u.username, p.status_message
+     FROM crawler_jobs j
+     JOIN users u ON u.id = j.user_id
+     LEFT JOIN crawler_job_progress p ON p.job_id = j.job_id
+     ${filter}
+     ORDER BY j.status = 'processing' DESC, j.status = 'queued' DESC, j.id DESC ${clause}`
+  );
+  res.json({ success: true, jobs, total, page, totalPages: Math.max(1, Math.ceil(total / limit)) });
+}));
+
+/** POST /crawler-jobs/:jobId/cancel */
+router.post('/crawler-jobs/:jobId/cancel', routeHandler('Gagal membatalkan job', async (req, res) => {
+  const [[job]] = await getDb().execute(
+    `SELECT j.job_id, j.keyword, j.status, u.username
+     FROM crawler_jobs j JOIN users u ON u.id = j.user_id WHERE j.job_id = ?`,
+    [req.params.jobId]
+  );
+  if (!job) return fail(res, 404, 'Job tidak ditemukan.');
+  if (!['queued', 'processing'].includes(job.status)) return fail(res, 409, 'Job ini sudah tidak berjalan.');
+  await cancelCrawlJob(job.job_id, 'admin');
+  await audit(req, 'ADMIN_JOB_CANCELLED', { target: job.username, keyword: job.keyword });
+  res.json({ success: true });
+}));
+
+/** POST /crawler-jobs/stop-all — hentikan job milik semua pengguna. */
+router.post('/crawler-jobs/stop-all', routeHandler('Gagal menghentikan crawler', async (req, res) => {
+  const { cancelled } = await stopAllJobs(null, 'admin');
+  await audit(req, 'ADMIN_JOBS_STOPPED', { cancelled });
+  res.json({ success: true, cancelled });
+}));
+
+// ── Catatan aktivitas ───────────────────────────────────────────────────────
+
+const LOG_GROUPS = {
+  login: "al.action LIKE 'AUTH\\_%'",
+  failed: "al.action LIKE '%FAILED%'",
+  admin: "al.action LIKE 'ADMIN\\_%'"
 };
 
-// Get system analytics
-const getSystemAnalyticsHandler = async (req, res) => {
-  try {
-    const db = getDb();
-    // Get user registrations by month (last 12 months)
-    const [userRegistrations] = await db.execute(`
-      SELECT 
-        DATE_FORMAT(created_at, '%Y-%m') as month,
-        COUNT(*) as count
-      FROM users 
-      WHERE created_at >= DATE_SUB(NOW(), INTERVAL 12 MONTH)
-      GROUP BY DATE_FORMAT(created_at, '%Y-%m')
-      ORDER BY month
-    `);
-
-    // Get analysis activity by day (last 30 days)
-    const [analysisActivity] = await db.execute(`
-      SELECT 
-        DATE(created_at) as date,
-        COUNT(*) as count
-      FROM analysis_history 
-      WHERE created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)
-      GROUP BY DATE(created_at)
-      ORDER BY date
-    `);
-
-    // Get most active users
-    const [mostActiveUsers] = await db.execute(`
-      SELECT 
-        u.username,
-        COUNT(ah.id) as analysis_count
-      FROM users u
-      LEFT JOIN analysis_history ah ON u.id = ah.user_id
-      GROUP BY u.id, u.username
-      ORDER BY analysis_count DESC
-      LIMIT 10
-    `);
-
-    res.json({
-      userRegistrations,
-      analysisActivity,
-      mostActiveUsers
-    });
-  } catch (error) {
-    console.error('Get system analytics error:', error);
-    res.status(500).json({ error: 'Failed to get system analytics' });
+/** GET /audit-logs?group=login|failed|admin&search=&page= */
+router.get('/audit-logs', routeHandler('Gagal memuat catatan aktivitas', async (req, res) => {
+  const limit = 20;
+  const { page, clause } = pageOf(req.query, limit);
+  const search = String(req.query.search || '').trim();
+  const conditions = [];
+  const params = [];
+  if (Object.hasOwn(LOG_GROUPS, req.query.group)) conditions.push(LOG_GROUPS[req.query.group]);
+  if (search) {
+    conditions.push('(u.username LIKE ? OR al.ip_address LIKE ?)');
+    params.push(`%${search}%`, `%${search}%`);
   }
-};
+  const source = `FROM audit_logs al LEFT JOIN users u ON u.id = al.user_id ${where(conditions)}`;
 
-// Get security audit logs
-const getAuditLogsHandler = async (req, res) => {
-  try {
-    const db = getDb();
-    // Coerce and validate pagination params
-    const rawPage = req.query.page;
-    const rawLimit = req.query.limit;
-    const page = Number.isInteger(Number(rawPage)) ? parseInt(rawPage, 10) : 1;
-    const limit = Number.isInteger(Number(rawLimit)) ? Math.min(parseInt(rawLimit, 10), 500) : 50; // cap limit
-    const offset = Math.max(0, (page - 1) * limit);
+  const db = getDb();
+  const [[{ total }]] = await db.execute(`SELECT COUNT(*) AS total ${source}`, params);
+  const [logs] = await db.execute(
+    `SELECT al.id, al.action, al.ip_address, al.user_agent, al.metadata, al.created_at, u.username
+     ${source} ORDER BY al.id DESC ${clause}`,
+    params
+  );
+  res.json({
+    success: true,
+    logs: logs.map(({ user_agent: userAgent, ...log }) => ({ ...log, device: deviceLabel(userAgent) })),
+    total,
+    page,
+    totalPages: Math.max(1, Math.ceil(total / limit))
+  });
+}));
 
-    const userId = req.query.userId;
-    const action = typeof req.query.action === 'string' ? req.query.action.trim() : undefined;
+/** GET /suspicious-logins — tiga kali gagal login atau lebih dalam 24 jam, per akun dan alamat IP. */
+router.get('/suspicious-logins', routeHandler('Gagal memuat percobaan login', async (req, res) => {
+  const [logins] = await getDb().execute(
+    `SELECT u.username, al.ip_address, COUNT(*) AS attempts, MAX(al.created_at) AS last_attempt
+     FROM audit_logs al
+     JOIN users u ON u.id = al.user_id
+     WHERE al.action = 'AUTH_LOGIN_FAILED' AND al.created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)
+     GROUP BY u.id, al.ip_address
+     HAVING attempts >= 3
+     ORDER BY attempts DESC
+     LIMIT 10`
+  );
+  res.json({ success: true, logins });
+}));
 
-    // Build dynamic query
-    let whereConditions = [];
-    let params = [];
-
-    if (userId) {
-      whereConditions.push('user_id = ?');
-      params.push(userId);
-    }
-
-    if (action) {
-      whereConditions.push('action LIKE ?');
-      params.push(`%${action}%`);
-    }
-
-    const whereClause = whereConditions.length > 0 ? 'WHERE ' + whereConditions.join(' AND ') : '';
-
-    // Get total count
-    const countQuery = `SELECT COUNT(*) as count FROM audit_logs ${whereClause}`;
-    const [totalRows] = await db.execute(countQuery, params);
-    const totalLogs = totalRows[0] ? totalRows[0].count : 0;
-
-    // Get audit logs with user information (interpolate numeric LIMIT/OFFSET after validation)
-    const query = `
-      SELECT 
-        al.id, al.user_id, al.action, al.ip_address, al.user_agent, 
-        al.metadata, al.created_at,
-        u.username, u.email
-      FROM audit_logs al
-      LEFT JOIN users u ON al.user_id = u.id
-      ${whereClause}
-      ORDER BY al.created_at DESC 
-      LIMIT ${limit} OFFSET ${offset}
-    `;
-
-    let logs = [];
-    try {
-      const [rows] = await db.execute(query, params);
-      logs = rows;
-    } catch (sqlError) {
-      let safeParams;
-      try { safeParams = JSON.stringify(params); } catch (e) { safeParams = String(params); }
-      console.error(`SQL error in getAuditLogsHandler: ${sqlError.message} | query: ${query} | params: ${safeParams}`);
-      throw sqlError;
-    }
-
-    res.json({
-      logs,
-      totalLogs,
-      totalPages: Math.ceil(totalLogs / limit) || 0,
-      currentPage: page
-    });
-  } catch (error) {
-    console.error('Get audit logs error:', error);
-    res.status(500).json({ error: 'Failed to get audit logs' });
-  }
-};
-
-// Get suspicious activities
-const getSuspiciousActivitiesHandler = async (req, res) => {
-  try {
-    const db = getDb();
-    const { hours = 24 } = req.query;
-
-    // Get multiple failed login attempts
-    const [failedLogins] = await db.execute(`
-      SELECT 
-        al.user_id, al.ip_address, u.username, u.email,
-        COUNT(*) as failed_attempts,
-        MAX(al.created_at) as last_attempt
-      FROM audit_logs al
-      LEFT JOIN users u ON al.user_id = u.id
-      WHERE al.action = 'AUTH_LOGIN_FAILED' 
-      AND al.created_at >= DATE_SUB(NOW(), INTERVAL ? HOUR)
-      GROUP BY al.user_id, al.ip_address
-      HAVING failed_attempts >= 3
-      ORDER BY failed_attempts DESC
-    `, [hours]);
-
-    // Get unusual credential access patterns
-    const [credentialAccess] = await db.execute(`
-      SELECT 
-        al.user_id, al.ip_address, u.username, u.email,
-        COUNT(*) as access_count,
-        MAX(al.created_at) as last_access
-      FROM audit_logs al
-      LEFT JOIN users u ON al.user_id = u.id
-      WHERE al.action LIKE 'CREDENTIAL_%' 
-      AND al.created_at >= DATE_SUB(NOW(), INTERVAL ? HOUR)
-      GROUP BY al.user_id, al.ip_address
-      HAVING access_count >= 20
-      ORDER BY access_count DESC
-    `, [hours]);
-
-    res.json({
-      failedLogins,
-      credentialAccess,
-      timeframe: `${hours} hours`
-    });
-  } catch (error) {
-    console.error('Get suspicious activities error:', error);
-    res.status(500).json({ error: 'Failed to get suspicious activities' });
-  }
-};
-
-module.exports = {
-  getSystemStatsHandler,
-  getUsersHandler,
-  toggleUserStatusHandler,
-  updateUserRoleHandler,
-  deleteUserHandler,
-  getUserAnalyticsHandler,
-  getSystemAnalyticsHandler,
-  getAuditLogsHandler,
-  getSuspiciousActivitiesHandler
-};
+module.exports = router;

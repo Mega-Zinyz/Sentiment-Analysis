@@ -325,22 +325,24 @@ async function resumeCrawlJob(jobId) {
   await enqueue(jobId);
 }
 
-async function cancelCrawlJob(jobId) {
+async function cancelCrawlJob(jobId, by = 'pengguna') {
   const running = activeJobId === jobId;
   if (running) cancelledJobs.add(jobId); // crawler berhenti di pengecekan berikutnya
   // Dicatat sekarang juga, supaya job tidak hidup lagi bila server mati sebelum crawler berhenti.
-  await setJobState(jobId, 'cancelled', { message: 'Dibatalkan oleh pengguna' });
+  await setJobState(jobId, 'cancelled', { message: `Dibatalkan oleh ${by}` });
   if (running) return;
   // Bila penghapusan dari antrean kalah cepat, processCrawlJob membaca status 'cancelled'.
   await createJobQueue().getJob(jobId).then((job) => job?.remove())
     .catch((error) => logger.warn(`Job ${jobId} tidak dapat dihapus dari antrean: ${error.message}`));
 }
 
-async function stopAllJobs(userId) {
+/** Hentikan semua job milik `userId`, atau milik semua pengguna bila dikosongkan. */
+async function stopAllJobs(userId = null, by = 'pengguna') {
   const [jobs] = await getDb().execute(
-    "SELECT job_id FROM crawler_jobs WHERE user_id = ? AND status IN ('queued', 'processing')", [userId]
+    "SELECT job_id FROM crawler_jobs WHERE status IN ('queued', 'processing') AND user_id = COALESCE(?, user_id)",
+    [userId]
   );
-  for (const { job_id: jobId } of jobs) await cancelCrawlJob(jobId);
+  for (const { job_id: jobId } of jobs) await cancelCrawlJob(jobId, by);
   return { cancelled: jobs.length };
 }
 

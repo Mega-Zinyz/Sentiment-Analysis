@@ -1,5 +1,4 @@
 import { Component, OnInit } from '@angular/core';
-import { StatusLabelPipe } from '../shared/status-label.pipe';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
@@ -34,6 +33,8 @@ interface UserSession {
   created_at: string;
   expires_at: string;
   status: 'active' | 'expired';
+  device: string;
+  current: boolean;
 }
 
 interface ProfileData {
@@ -54,7 +55,7 @@ interface ProfileData {
 @Component({
   selector: 'app-profile',
   standalone: true,
-  imports: [CommonModule, FormsModule, StatusLabelPipe],
+  imports: [CommonModule, FormsModule],
   templateUrl: './profile.component.html',
   styleUrls: ['./profile.component.css']
 })
@@ -86,7 +87,7 @@ export class ProfileComponent implements OnInit {
   cookieStatus: { hasCookies: boolean; count: number; updatedAt?: string } | null = null;
 
   // Session management
-  userSessions: any[] = [];
+  userSessions: UserSession[] = [];
   sessionsLoading = false;
 
   activeTab = 'profile'; // profile, password, crawler-access, sessions
@@ -312,19 +313,19 @@ export class ProfileComponent implements OnInit {
       }
     } catch (error) {
       console.error('Error loading user sessions:', error);
-      this.error = 'Failed to load sessions';
+      this.error = 'Gagal memuat sesi';
     }
     this.sessionsLoading = false;
   }
 
   async refreshSessions() {
     await this.loadUserSessions();
-    this.success = 'Sessions refreshed successfully';
+    this.success = 'Daftar sesi diperbarui';
     setTimeout(() => this.success = '', 3000);
   }
 
   async revokeSession(sessionId: string) {
-    if (!confirm('Are you sure you want to revoke this session?')) return;
+    if (!confirm('Akhiri sesi ini? Perangkat tersebut harus login lagi.')) return;
     
     this.sessionsLoading = true;
     try {
@@ -332,19 +333,19 @@ export class ProfileComponent implements OnInit {
       const response = await this.http.delete<{success: boolean, message: string}>(`${this.apiUrl}/sessions/${sessionId}`, { headers }).toPromise();
       
       if (response?.success) {
-        this.success = response.message;
+        this.success = 'Sesi diakhiri';
         await this.loadUserSessions();
       }
     } catch (error) {
       console.error('Error revoking session:', error);
-      this.error = 'Failed to revoke session';
+      this.error = 'Gagal mengakhiri sesi';
     }
     this.sessionsLoading = false;
     setTimeout(() => this.success = '', 3000);
   }
 
   async revokeOtherSessions() {
-    if (!confirm('Are you sure you want to revoke all other sessions? You will remain logged in on this device.')) return;
+    if (!confirm('Akhiri semua sesi lain? Anda tetap masuk di perangkat ini.')) return;
     
     this.sessionsLoading = true;
     try {
@@ -352,12 +353,12 @@ export class ProfileComponent implements OnInit {
       const response = await this.http.delete<{success: boolean, message: string, revokedCount: number}>(`${this.apiUrl}/sessions`, { headers }).toPromise();
       
       if (response?.success) {
-        this.success = response.message;
+        this.success = `${response.revokedCount} sesi lain diakhiri`;
         await this.loadUserSessions();
       }
     } catch (error) {
       console.error('Error revoking other sessions:', error);
-      this.error = 'Failed to revoke other sessions';
+      this.error = 'Gagal mengakhiri sesi lain';
     }
     this.sessionsLoading = false;
     setTimeout(() => this.success = '', 3000);

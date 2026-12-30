@@ -1,164 +1,202 @@
-<div class="app-component" data-component="admin">
-<div class="admin-container">
-  <div class="admin-header">
+<div class="admin" data-component="admin">
+  <header class="head">
     <h1>Dasbor Admin</h1>
-    <button (click)="refresh()" class="refresh-btn">Refresh</button>
+    <button type="button" class="quiet" (click)="refresh()">Muat Ulang</button>
+  </header>
+
+  @if (stats; as s) {
+    <dl class="stats">
+      <div><dt>Pengguna</dt><dd>{{ s.users }}</dd></div>
+      <div><dt>Akun demo aktif</dt><dd>{{ s.demoAccounts }}</dd></div>
+      <div><dt>Analisis pengguna</dt><dd>{{ s.analyses }}</dd></div>
+      <div><dt>Tweet terkumpul</dt><dd>{{ s.tweets.toLocaleString('id-ID') }}</dd></div>
+      <div><dt>Job crawl berjalan</dt><dd>{{ s.activeJobs }}</dd></div>
+    </dl>
+  }
+
+  <div class="tabs" role="tablist" aria-label="Bagian dasbor">
+    @for (item of tabs; track item.id) {
+      <button type="button" role="tab" [attr.aria-selected]="tab === item.id" (click)="openTab(item.id)">{{ item.label }}</button>
+    }
   </div>
 
-  <!-- System Stats -->
-  <div class="stats-grid">
-    <div class="stat-card">
-      <div class="stat-content">
-        <div class="stat-number">{{ systemStats.totalUsers }}</div>
-        <div class="stat-label">Total Pengguna</div>
+  @if (error) { <p class="alert bad" role="alert">{{ error }}</p> }
+  @if (success) { <p class="alert good" role="status">{{ success }}</p> }
+
+  @if (issued; as account) {
+    <div class="issued">
+      <div>
+        <strong>Kata sandi sementara untuk {{ account.username }}</strong>
+        <p>Hanya ditampilkan sekali. Minta pengguna menggantinya di halaman Profil setelah login.</p>
       </div>
+      <code>{{ account.password }}</code>
+      <button type="button" (click)="copyPassword()">{{ copied ? 'Tersalin' : 'Salin' }}</button>
+      <button type="button" class="quiet" (click)="issued = null">Tutup</button>
     </div>
+  }
 
-    <div class="stat-card">
-      <div class="stat-content">
-        <div class="stat-number">{{ systemStats.totalAnalyses }}</div>
-        <div class="stat-label">Total Analisis</div>
-      </div>
-    </div>
+  <section class="panel">
+    @switch (tab) {
+      @case ('users') {
+        <div class="tools">
+          <input type="search" placeholder="Cari nama atau email" aria-label="Cari pengguna"
+                 [(ngModel)]="userFilter.search" (ngModelChange)="searchSoon()">
+          <select aria-label="Saring peran" [(ngModel)]="userFilter.role" (ngModelChange)="goTo(1)">
+            <option value="">Semua peran</option>
+            <option value="user">Pengguna</option>
+            <option value="admin">Admin</option>
+          </select>
+          <select aria-label="Jenis akun" [(ngModel)]="userFilter.account" (ngModelChange)="goTo(1)">
+            <option value="real">Akun terdaftar</option>
+            <option value="demo">Akun demo</option>
+          </select>
+          @if (userFilter.account === 'demo') {
+            <button type="button" class="danger" [disabled]="busy || !stats?.demoAccounts" (click)="deleteDemoAccounts()">Hapus Semua Akun Demo</button>
+          } @else {
+            <button type="button" [disabled]="busy" (click)="newUser = newUser ? null : { username: '', email: '', role: 'user' }">
+              {{ newUser ? 'Batal' : 'Tambah Pengguna' }}
+            </button>
+          }
+        </div>
 
-    <div class="stat-card">
-      <div class="stat-content">
-        <div class="stat-number">{{ systemStats.totalWordLibraries || 0 }}</div>
-        <div class="stat-label">Data Latih</div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Messages -->
-  <div *ngIf="error" class="alert error">{{ error }}</div>
-  <div *ngIf="success" class="alert success">{{ success }}</div>
-
-  <!-- User Management -->
-  <div class="user-management">
-    <div class="section-header">
-      <h2>Kelola Pengguna</h2>
-    </div>
-
-    <!-- Filters -->
-    <div class="filters">
-      <div class="search-box">
-        <input
-          type="text"
-          [(ngModel)]="searchTerm"
-          placeholder="Cari pengguna..."
-          class="search-input">
-      </div>
-
-      <div class="role-filter">
-        <select [(ngModel)]="selectedRole" class="role-select">
-          <option value="">Semua Peran</option>
-          <option value="user">Pengguna</option>
-          <option value="admin">Admin</option>
-        </select>
-      </div>
-    </div>
-
-    <!-- Users Table -->
-    <div class="table-container" *ngIf="!loading">
-      <table class="users-table">
-        <thead>
-          <tr>
-            <th>Pengguna</th>
-            <th>Peran</th>
-            <th>Status</th>
-            <th>Dibuat</th>
-            <th>Aksi</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr *ngFor="let user of paginatedUsers" [class.inactive]="!user.is_active">
-            <td class="user-info">
-              <div class="user-details">
-                <strong>{{ user.username }}</strong>
-                <small>{{ user.email }}</small>
-              </div>
-            </td>
-
-            <td class="role-cell">
-              <select
-                [value]="user.role"
-                (change)="onRoleChange($event, user.id)"
-                class="role-select-inline">
+        @if (newUser; as form) {
+          <form class="new-user" (ngSubmit)="createUser()">
+            <label>Nama pengguna <input name="username" required minlength="3" maxlength="50" autocomplete="off" [(ngModel)]="form.username"></label>
+            <label>Email <input name="email" type="email" required maxlength="100" autocomplete="off" [(ngModel)]="form.email"></label>
+            <label>Peran
+              <select name="role" [(ngModel)]="form.role">
                 <option value="user">Pengguna</option>
                 <option value="admin">Admin</option>
               </select>
-            </td>
+            </label>
+            <button type="submit" [disabled]="busy || !form.username || !form.email">Buat Akun</button>
+          </form>
+        }
 
-            <td class="status-cell">
-              <span class="status-badge" [class.active]="user.is_active" [class.inactive]="!user.is_active">
-                {{ user.is_active ? 'Aktif' : 'Nonaktif' }}
-              </span>
-            </td>
+        <div class="scroll">
+          <table>
+            <thead><tr><th>Pengguna</th><th>Peran</th><th>Status</th><th>Analisis</th><th>Sesi</th><th>Login terakhir</th><th>Aksi</th></tr></thead>
+            <tbody>
+              @for (user of users; track user.id) {
+                <tr>
+                  <td><strong>{{ user.username }}</strong><small>{{ user.email }}</small></td>
+                  <td>
+                    @if (user.is_self || userFilter.account === 'demo') {
+                      {{ user.role === 'admin' ? 'Admin' : 'Pengguna' }}
+                    } @else {
+                      <select #role [attr.aria-label]="'Peran ' + user.username" [value]="user.role" [disabled]="busy" (change)="setRole(user, role)">
+                        <option value="user" [selected]="user.role === 'user'">Pengguna</option>
+                        <option value="admin" [selected]="user.role === 'admin'">Admin</option>
+                      </select>
+                    }
+                  </td>
+                  <td><span class="badge" [class.off]="!user.is_active">{{ user.is_active ? 'Aktif' : 'Nonaktif' }}</span></td>
+                  <td>{{ user.analyses }}</td>
+                  <td>{{ user.sessions }}</td>
+                  <td>{{ user.last_login ? (user.last_login | date: 'dd/MM/yyyy HH:mm') : 'Belum tercatat' }}</td>
+                  <td class="actions">
+                    @if (user.is_self) {
+                      <span class="self">Akun Anda</span>
+                    } @else {
+                      @if (userFilter.account === 'real') {
+                        <button type="button" class="quiet" [disabled]="busy" (click)="resetPassword(user)">Reset Sandi</button>
+                      }
+                      <button type="button" class="quiet" [disabled]="busy || !user.sessions" (click)="endSessions(user)">Keluarkan</button>
+                      <button type="button" class="quiet" [disabled]="busy" (click)="setActive(user, !user.is_active)">{{ user.is_active ? 'Nonaktifkan' : 'Aktifkan' }}</button>
+                      <button type="button" class="danger" [disabled]="busy" (click)="deleteUser(user)">Hapus</button>
+                    }
+                  </td>
+                </tr>
+              } @empty {
+                <tr><td colspan="7" class="empty">Tidak ada pengguna yang cocok.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
 
-            <td class="date-cell">
-              {{ formatDate(user.created_at) }}
-            </td>
+      @case ('crawler') {
+        <div class="tools">
+          <select aria-label="Saring status job" [(ngModel)]="jobStatus" (ngModelChange)="goTo(1)">
+            <option value="">Semua job</option>
+            <option value="active">Antre dan diproses</option>
+          </select>
+          <a routerLink="/debug/logs">Log tweet gagal</a>
+          <button type="button" class="danger" [disabled]="busy || !stats?.activeJobs" (click)="stopAllJobs()">Hentikan Semua</button>
+        </div>
+        <div class="scroll">
+          <table>
+            <thead><tr><th>Kata kunci</th><th>Pengguna</th><th>Rentang</th><th>Status</th><th>Terkumpul</th><th>Aksi</th></tr></thead>
+            <tbody>
+              @for (job of jobs; track job.job_id) {
+                <tr>
+                  <td><strong>{{ job.keyword }}</strong></td>
+                  <td>{{ job.username }}</td>
+                  <td>{{ job.since_date ? (job.since_date | date: 'dd/MM/yyyy') : 'Awal' }} – {{ job.until_date ? (job.until_date | date: 'dd/MM/yyyy') : 'sekarang' }}</td>
+                  <td>{{ job.status | statusLabel }}@if (isRunning(job) && job.status_message) { <small>{{ job.status_message }}</small> }</td>
+                  <td>{{ job.collected_count }} / {{ job.target_count }}</td>
+                  <td class="actions">
+                    @if (isRunning(job)) {
+                      <button type="button" class="danger" [disabled]="busy" (click)="cancelJob(job)">Batalkan</button>
+                    }
+                  </td>
+                </tr>
+              } @empty {
+                <tr><td colspan="6" class="empty">{{ jobStatus ? 'Tidak ada job yang berjalan.' : 'Belum ada job crawl.' }}</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
 
-            <td class="actions-cell">
-              <button
-                (click)="toggleUserStatus(user.id, user.is_active)"
-                class="action-btn"
-                [class.activate]="!user.is_active"
-                [class.deactivate]="user.is_active">
-                {{ user.is_active ? 'Nonaktifkan' : 'Aktifkan' }}
-              </button>
+      @case ('activity') {
+        @if (suspicious.length) {
+          <div class="alert warn">
+            <strong>Gagal login berulang dalam 24 jam terakhir</strong>
+            <ul>
+              @for (login of suspicious; track login.username + login.ip_address) {
+                <li>{{ login.username }}: {{ login.attempts }} kali dari {{ login.ip_address }}, terakhir {{ login.last_attempt | date: 'dd/MM HH:mm' }}</li>
+              }
+            </ul>
+          </div>
+        }
+        <div class="tools">
+          <input type="search" placeholder="Cari nama atau alamat IP" aria-label="Cari aktivitas"
+                 [(ngModel)]="logFilter.search" (ngModelChange)="searchSoon()">
+          <select aria-label="Jenis aktivitas" [(ngModel)]="logFilter.group" (ngModelChange)="goTo(1)">
+            <option value="">Semua aktivitas</option>
+            <option value="login">Login dan pendaftaran</option>
+            <option value="failed">Yang gagal</option>
+            <option value="admin">Tindakan admin</option>
+          </select>
+        </div>
+        <div class="scroll">
+          <table>
+            <thead><tr><th>Waktu</th><th>Pengguna</th><th>Aktivitas</th><th>Perangkat</th><th>Alamat IP</th></tr></thead>
+            <tbody>
+              @for (log of logs; track log.id) {
+                <tr>
+                  <td class="nowrap">{{ log.created_at | date: 'dd/MM/yyyy HH:mm' }}</td>
+                  <td>{{ log.username || 'Akun terhapus' }}</td>
+                  <td>{{ describeAction(log) }}</td>
+                  <td>{{ log.device }}</td>
+                  <td>{{ log.ip_address }}</td>
+                </tr>
+              } @empty {
+                <tr><td colspan="5" class="empty">Belum ada aktivitas yang cocok.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    }
 
-              <button
-                (click)="deleteUser(user.id, user.username)"
-                class="action-btn delete">
-                Hapus
-              </button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-
-      <!-- Pagination -->
-      <div class="pagination" *ngIf="totalPages > 1">
-        <button
-          (click)="changePage(currentPage - 1)"
-          [disabled]="currentPage === 1"
-          class="page-btn">
-          ← Sebelumnya
-        </button>
-
-        <span class="page-info">
-          Halaman {{ currentPage }} dari {{ totalPages }}
-        </span>
-
-        <button
-          (click)="changePage(currentPage + 1)"
-          [disabled]="currentPage === totalPages"
-          class="page-btn">
-          Berikutnya →
-        </button>
-      </div>
-    </div>
-
-    <!-- Loading State -->
-    <div *ngIf="loading" class="loading-state">
-      <div class="loading-spinner"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i></div>
-      <p>Memuat pengguna...</p>
-    </div>
-
-    <!-- Empty State -->
-    <div *ngIf="!loading && filteredUsers.length === 0" class="empty-state">
-      <div class="empty-icon"><i class="fa-solid fa-user" aria-hidden="true"></i></div>
-      <p>Tidak ada pengguna ditemukan</p>
-    </div>
-
-    <!-- Admin utilities -->
-    <div class="admin-utilities">
-      <h3>Utilitas Admin</h3>
-      <div class="utilities-list">
-        <a routerLink="/debug/logs" class="utility-link">Lihat Log Tweet Gagal</a>
-      </div>
-    </div>
-  </div>
-</div>
+    @if (currentPage.totalPages > 1) {
+      <nav class="pages" aria-label="Halaman">
+        <button type="button" class="quiet" [disabled]="currentPage.page <= 1" (click)="goTo(currentPage.page - 1)">Sebelumnya</button>
+        <span>Halaman {{ currentPage.page }} dari {{ currentPage.totalPages }}</span>
+        <button type="button" class="quiet" [disabled]="currentPage.page >= currentPage.totalPages" (click)="goTo(currentPage.page + 1)">Berikutnya</button>
+      </nav>
+    }
+  </section>
 </div>

@@ -9,4 +9,4 @@ dist
 .editorconfig
 .vscode
 coverage
-.env
+**/.env*
