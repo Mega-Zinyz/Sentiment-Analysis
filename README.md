@@ -182,6 +182,20 @@ sentimen_analisis/
 
 ---
 
+## Pasang di Server (VPS)
+
+Butuh Ubuntu 24.04 dengan RAM 4 GB dan domain yang DNS-nya (record A untuk `@` dan `www`) mengarah ke IP server. Jalankan sebagai root:
+
+```bash
+git clone --depth 1 -b feat/traindata-bg https://github.com/Mega-Zinyz/Sentiment-Analysis.git /opt/sentimen
+cd /opt/sentimen
+bash deploy/install.sh domainanda.cloud
+```
+
+Skrip ini memasang Docker, membuat kata sandi acak di `deploy/.env`, mengambil image dari Docker Hub, dan mengaktifkan HTTPS. Untuk memperbarui, jalankan `git pull` lalu skrip yang sama; data tetap tersimpan.
+
+---
+
 ## API Endpoints (Ringkasan)
 
 | Method | Endpoint | Deskripsi |
