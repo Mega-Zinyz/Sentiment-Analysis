@@ -402,10 +402,18 @@
                     <tr>
                       <th class="th-num">#</th>
                       <th>Keyword &amp; ID</th>
-                      <th>Rentang Tanggal</th>
+                      <th [attr.aria-sort]="ariaSort('sinceDate')">
+                        <button type="button" class="th-sort" (click)="sortJobs('sinceDate')" title="Klik untuk mengubah urutan">
+                          Rentang Tanggal <i class="fa-solid" [class]="sortIcon('sinceDate')" aria-hidden="true"></i>
+                        </button>
+                      </th>
                       <th>Status</th>
                       <th>Progress</th>
-                      <th>Terkumpul</th>
+                      <th [attr.aria-sort]="ariaSort('collectedCount')">
+                        <button type="button" class="th-sort" (click)="sortJobs('collectedCount')" title="Klik untuk mengubah urutan">
+                          Terkumpul <i class="fa-solid" [class]="sortIcon('collectedCount')" aria-hidden="true"></i>
+                        </button>
+                      </th>
                       <th>Waktu</th>
                       <th>Aksi</th>
                     </tr>

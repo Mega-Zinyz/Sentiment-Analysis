@@ -40,6 +40,8 @@ interface CrawlJob {
   untilDate?: string | null;
 }
 
+type JobSortKey = 'sinceDate' | 'collectedCount';
+
 interface LiveLog {
   time: string;
   message: string;
@@ -110,6 +112,8 @@ export class CrawlerNewComponent implements OnInit, OnDestroy {
   jobSearchQuery = '';
   jobsPage = 1;
   readonly jobsPageSize = 8;
+  /** null = urutan dari server: kiriman terbaru di atas, bulan demi bulan. */
+  jobSort: { key: JobSortKey; direction: 1 | -1 } | null = null;
 
   // Tweet bulk selection
   selectedTweetIds = new Set<number>();
@@ -795,7 +799,32 @@ export class CrawlerNewComponent implements OnInit, OnDestroy {
 
   get pagedJobs(): CrawlJob[] {
     const start = (this.jobsPage - 1) * this.jobsPageSize;
-    return this.filteredJobs.slice(start, start + this.jobsPageSize);
+    return this.sortedJobs.slice(start, start + this.jobsPageSize);
+  }
+
+  private get sortedJobs(): CrawlJob[] {
+    if (!this.jobSort) return this.filteredJobs;
+    const { key, direction } = this.jobSort;
+    return [...this.filteredJobs].sort((a, b) => {
+      const [x, y] = [a[key] ?? '', b[key] ?? ''];
+      return x === y ? 0 : (x < y ? -direction : direction);
+    });
+  }
+
+  /** Klik pertama: terbaru/terbanyak dulu. Klik berikutnya membalik arahnya. */
+  sortJobs(key: JobSortKey) {
+    const direction = this.jobSort?.key === key && this.jobSort.direction === -1 ? 1 : -1;
+    this.jobSort = { key, direction };
+    this.jobsPage = 1;
+  }
+
+  ariaSort(key: JobSortKey): 'ascending' | 'descending' | null {
+    if (this.jobSort?.key !== key) return null;
+    return this.jobSort.direction === 1 ? 'ascending' : 'descending';
+  }
+
+  sortIcon(key: JobSortKey): string {
+    return { ascending: 'fa-sort-up', descending: 'fa-sort-down', none: 'fa-sort' }[this.ariaSort(key) ?? 'none'];
   }
 
   onJobSearchChange() {
