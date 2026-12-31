@@ -110,7 +110,7 @@ const loginHandler = async (req, res) => {
 
     if (users.length === 0) {
       console.log('No active user found for username:', username);
-      return res.status(401).json({ error: 'Invalid username or password' });
+      return res.status(401).json({ error: 'Nama pengguna atau kata sandi salah.' });
     }
 
     const user = users[0];
@@ -129,7 +129,7 @@ const loginHandler = async (req, res) => {
     if (!isValidPassword) {
       console.log('Password validation failed for user:', username);
       await AuditLogger.logAuthEvent(user.id, 'AUTH_LOGIN_FAILED', req.ip, req.get('User-Agent'));
-      return res.status(401).json({ error: 'Invalid username or password' });
+      return res.status(401).json({ error: 'Nama pengguna atau kata sandi salah.' });
     }
 
     const token = await withRetry(() => startSession(req, user), {

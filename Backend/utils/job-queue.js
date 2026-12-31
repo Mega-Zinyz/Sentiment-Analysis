@@ -410,7 +410,10 @@ async function getUserJobs(userId, limit = 20, collectionId = null) {
       FROM crawler_jobs j
       LEFT JOIN crawler_job_progress p ON j.job_id = p.job_id
       WHERE ${conditions.join(' AND ')}
-      ORDER BY j.created_at DESC
+      -- Kiriman terbaru di atas; di dalam satu kiriman urut seperti dikerjakan (bulan demi bulan).
+      ORDER BY MAX(j.id) OVER (
+        PARTITION BY COALESCE(JSON_UNQUOTE(JSON_EXTRACT(j.config, '$.batchId')), j.job_id)
+      ) DESC, j.id
       LIMIT ${numericLimit}
     `;
 

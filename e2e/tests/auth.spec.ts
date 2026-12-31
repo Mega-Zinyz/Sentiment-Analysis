@@ -76,7 +76,7 @@ test.describe('Login', () => {
     await page.getByLabel('Kata Sandi').fill('wrong-password');
     await page.getByRole('button', { name: /Masuk/ }).click();
 
-    await expect(page.getByText(/Invalid username or password/)).toBeVisible();
+    await expect(page.getByText(/Nama pengguna atau kata sandi salah/)).toBeVisible();
     await expect(page).toHaveURL(/\/login$/);
   });
 });
