@@ -176,3 +176,47 @@ export const DEMO_PARTS: DemoPart[] = [
     ]
   }
 ];
+
+const [DEMO_RESULTS, DEMO_ANALYSIS, DEMO_FEATURES] = DEMO_PARTS.map(({ steps }) => steps);
+
+/** Panduan untuk pengguna terdaftar: akunnya masih kosong, jadi mulai dari membuat analisis. */
+export const USER_PARTS: DemoPart[] = [
+  {
+    name: 'Analisis pertama',
+    steps: [
+      ...DEMO_ANALYSIS.slice(0, -1),
+      {
+        ...DEMO_ANALYSIS[DEMO_ANALYSIS.length - 1],
+        text: 'Analisis pertama Anda selesai dan masuk ke Riwayat. Data contoh ini boleh dihapus dari sana kapan saja.'
+      }
+    ]
+  },
+  {
+    name: 'Baca hasil',
+    steps: [
+      {
+        ...DEMO_RESULTS[0],
+        text: 'Setiap analisis tersimpan di sini, yang terbaru di atas, lengkap dengan jumlah positif, negatif, dan netral.',
+        target: '.analysis-card'
+      },
+      ...DEMO_RESULTS.slice(1)
+    ]
+  },
+  {
+    name: 'Fitur lain',
+    steps: [
+      {
+        title: 'Hubungkan akun X',
+        text: 'Crawler mengambil tweet dengan sesi login X milik Anda. Tempel cookie-nya di sini; caranya ada di bawah kotak ini.',
+        path: '/profile',
+        query: { tab: 'crawler-access' },
+        target: '.cookie-status-card'
+      },
+      {
+        ...DEMO_FEATURES[0],
+        text: 'Setelah akun X terhubung, kumpulkan tweet menurut kata kunci dan rentang tanggal di sini, lalu kirim langsung ke analisis.'
+      },
+      DEMO_FEATURES[1]
+    ]
+  }
+];

@@ -1,8 +1,8 @@
 <ng-container *ngIf="visible">
-  <button *ngIf="!open" type="button" class="reopen" (click)="reopen()">Panduan demo</button>
+  <button *ngIf="!open && isDemo" type="button" class="reopen" (click)="reopen()">Panduan demo</button>
 
   <div *ngIf="open" class="spacer" aria-hidden="true"></div>
-  <section *ngIf="open" class="guide" aria-label="Panduan demo">
+  <section *ngIf="open" class="guide" [attr.aria-label]="isDemo ? 'Panduan demo' : 'Panduan'">
     <nav class="parts" aria-label="Bagian panduan">
       <button *ngFor="let p of parts; let i = index" type="button" [disabled]="waiting"
               [class.current]="i === part" [attr.aria-current]="i === part ? 'step' : null" (click)="goTo(i, 0)">
@@ -15,6 +15,7 @@
       <small>Langkah {{ index + 1 }} dari {{ steps.length }}</small>
       <h2>{{ step.title }}</h2>
       <p>{{ step.text }}</p>
+      <p *ngIf="!isDemo && part === 0 && index === 0" class="hint">Panduan ini bisa dibuka lagi dari menu akun di kanan atas.</p>
       <p *ngIf="error" class="error" role="alert">{{ error }}</p>
     </div>
 

@@ -2,6 +2,7 @@ import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterModule, Router } from '@angular/router';
 import { AuthService, User } from '../services/auth.service';
+import { GuideService } from '../demo-guide/guide.service';
 
 @Component({
   selector: 'app-header',
@@ -16,6 +17,7 @@ export class HeaderComponent implements OnInit {
 
   constructor(
     private authService: AuthService,
+    private guideService: GuideService,
     private router: Router
   ) {}
 
@@ -39,6 +41,11 @@ export class HeaderComponent implements OnInit {
 
   toggleMenu() {
     this.isMenuOpen = !this.isMenuOpen;
+  }
+
+  openGuide() {
+    this.isMenuOpen = false;
+    this.guideService.opened.next();
   }
 
   logout() {

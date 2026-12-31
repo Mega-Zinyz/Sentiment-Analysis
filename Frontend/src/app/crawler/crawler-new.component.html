@@ -347,7 +347,7 @@
                   @if (cookieStatus?.hasCookies) {
                     <span class="cred-ok">Session X.com aktif — <strong>{{ cookieStatus!.count }} cookies</strong></span>
                   } @else {
-                    <span class="cred-missing">Belum ada session X.com — <a routerLink="/profile">impor cookie di Profil</a> dulu, karena pencarian X mewajibkan login</span>
+                    <span class="cred-missing">Belum ada session X.com — <a routerLink="/profile" [queryParams]="{ tab: 'crawler-access' }">impor cookie di Profil</a> dulu, karena pencarian X mewajibkan login</span>
                   }
                 </div>
               }

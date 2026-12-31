@@ -5,7 +5,8 @@ import { Router } from '@angular/router';
 import { Subscription, firstValueFrom } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { AuthService } from '../services/auth.service';
-import { DEMO_PARTS } from './demo-steps';
+import { DEMO_PARTS, DemoPart, USER_PARTS } from './demo-steps';
+import { GuideService } from './guide.service';
 
 const HIGHLIGHT_CLASS = 'guide-highlight';
 const POLL_MS = 250;
@@ -13,7 +14,7 @@ const POLL_MS = 250;
 const isShown = (el: HTMLElement | null): el is HTMLElement => !!el?.offsetHeight;
 const find = (selector: string) => document.querySelector<HTMLElement>(selector);
 
-/** Panduan langkah demi langkah untuk akun demo. Isinya ada di demo-steps.ts. */
+/** Panduan langkah demi langkah untuk akun demo dan pengguna terdaftar. Isinya ada di demo-steps.ts. */
 @Component({
   selector: 'app-demo-guide',
   standalone: true,
@@ -25,9 +26,11 @@ export class DemoGuideComponent implements OnInit, OnDestroy {
   private http = inject(HttpClient);
   private router = inject(Router);
   private authService = inject(AuthService);
+  private guideService = inject(GuideService);
 
-  readonly parts = DEMO_PARTS;
+  parts: DemoPart[] = DEMO_PARTS;
   visible = false;
+  isDemo = false;
   open = true;
   part = 0;
   index = 0;
@@ -36,9 +39,10 @@ export class DemoGuideComponent implements OnInit, OnDestroy {
   error = '';
 
   private email = '';
+  private isAdmin = false;
   private analysisId: string | null = null;
   private timer?: ReturnType<typeof setInterval>;
-  private subscription?: Subscription;
+  private subscription = new Subscription();
 
   get steps() { return this.parts[this.part].steps; }
   get step() { return this.steps[this.index]; }
@@ -48,19 +52,24 @@ export class DemoGuideComponent implements OnInit, OnDestroy {
   get canGoBack() { return this.index > 0 && !!this.step.path; }
 
   ngOnInit() {
-    this.subscription = this.authService.currentUser.subscribe((user) => {
+    this.subscription.add(this.guideService.opened.subscribe(() => this.reopen()));
+    this.subscription.add(this.authService.currentUser.subscribe((user) => {
       const email = user?.email ?? '';
-      this.visible = email.endsWith('@demo.invalid');
+      this.visible = !!email;
       if (email === this.email) return;
+      this.stopFollowing();
       this.email = email;
+      this.isDemo = email.endsWith('@demo.invalid');
+      this.isAdmin = user?.role === 'admin';
+      this.parts = this.isDemo ? DEMO_PARTS : USER_PARTS;
       this.analysisId = null;
       this.restore();
       if (this.visible && this.open && this.part === 0 && this.index === 0) this.follow();
-    });
+    }));
   }
 
   ngOnDestroy() {
-    this.subscription?.unsubscribe();
+    this.subscription.unsubscribe();
     this.stopFollowing();
   }
 
@@ -96,7 +105,9 @@ export class DemoGuideComponent implements OnInit, OnDestroy {
       if (step.path) await this.navigate(step.path, step.query);
       if (this.step === step && this.open) this.follow();
     } catch {
-      this.error = 'Analisis contoh tidak ditemukan. Keluar, lalu buka demo lagi untuk memulai dari awal.';
+      this.error = this.isDemo
+        ? 'Analisis contoh tidak ditemukan. Keluar, lalu buka demo lagi untuk memulai dari awal.'
+        : 'Belum ada analisis untuk ditampilkan. Selesaikan dulu bagian "Analisis pertama".';
     }
   }
 
@@ -126,16 +137,17 @@ export class DemoGuideComponent implements OnInit, OnDestroy {
     await this.router.navigate([path.replace(':id', id)], { queryParams });
   }
 
-  /** Analisis contoh adalah yang pertama dibuat di akun demo. */
+  /** Akun demo memakai analisis contoh, yaitu yang pertama dibuat; pengguna lain memakai yang terbaru. */
   private async loadAnalysisId(): Promise<string> {
-    if (!this.analysisId) {
+    if (!this.analysisId || !this.isDemo) {
       const { analyses } = await firstValueFrom(
         this.http.get<{ analyses: { id: number }[] }>(`${environment.apiUrl}/analysis-history?limit=50`, {
           headers: { Authorization: `Bearer ${this.authService.getToken()}` }
         })
       );
       if (!analyses?.length) throw new Error('kosong');
-      this.analysisId = String(Math.min(...analyses.map(({ id }) => id)));
+      const ids = analyses.map(({ id }) => id);
+      this.analysisId = String(this.isDemo ? Math.min(...ids) : Math.max(...ids));
     }
     return this.analysisId;
   }
@@ -170,16 +182,19 @@ export class DemoGuideComponent implements OnInit, OnDestroy {
     document.querySelectorAll(`.${HIGHLIGHT_CLASS}`).forEach((el) => el.classList.remove(HIGHLIGHT_CLASS));
   }
 
+  /** Akun demo selalu baru, sedangkan pengguna terdaftar tidak perlu melihat panduan lagi di kunjungan berikutnya. */
+  private get storage() { return this.isDemo ? sessionStorage : localStorage; }
+
   private save() {
     const { email, part, index, open } = this;
-    sessionStorage.setItem('demoGuide', JSON.stringify({ email, part, index, open }));
+    this.storage.setItem('demoGuide', JSON.stringify({ email, part, index, open }));
   }
 
   private restore() {
-    const saved = JSON.parse(sessionStorage.getItem('demoGuide') || '{}');
+    const saved = JSON.parse(this.storage.getItem('demoGuide') || '{}');
     const step = saved.email === this.email ? this.parts[saved.part]?.steps[saved.index] : undefined;
     this.part = step ? saved.part : 0;
     this.index = step?.path ? saved.index : 0;
-    this.open = step ? saved.open !== false : true;
+    this.open = step ? saved.open !== false : !this.isAdmin;
   }
 }
