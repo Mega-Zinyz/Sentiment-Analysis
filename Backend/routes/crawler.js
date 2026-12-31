@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { v4: uuidv4 } = require('uuid');
 const {
-  MAX_TARGET, requireXSession, submitCrawlJob, resumeCrawlJob, cancelCrawlJob, stopAllJobs, getJobStatus, getUserJobs
+  MAX_TARGET, requireXSession, submitCrawlJobs, resumeCrawlJob, cancelCrawlJob, stopAllJobs, getJobStatus, getUserJobs
 } = require('../utils/job-queue');
 const { getDb } = require('../config/mysql-database');
 const { sendExcel, crawlerTweetToRow, toIso } = require('../utils/excelResponse');
@@ -31,24 +31,35 @@ function sendCrawlError(res, error, fallback) {
 /** Tanggal kalender YYYY-MM-DD yang benar-benar ada. */
 const isDay = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value) && new Date(value).toJSON()?.slice(0, 10) === value;
 
+const MAX_RANGES = 240;
+
+function rangeError(range) {
+  if (!range || typeof range !== 'object') return 'Rentang tanggal tidak valid';
+  const { sinceDate, untilDate } = range;
+  if (sinceDate && !isDay(sinceDate)) return 'Tanggal awal tidak valid';
+  if (untilDate && !isDay(untilDate)) return 'Tanggal akhir tidak valid';
+  return sinceDate && untilDate && sinceDate > untilDate ? 'Tanggal awal harus sebelum tanggal akhir' : null;
+}
+
 /**
- * Start a new crawling job
+ * Mulai crawl. Satu job per rentang di `ranges` (atau satu job dari sinceDate/untilDate).
  * POST /api/crawler/start
  */
 router.post('/start', async (req, res) => {
   try {
     const userId = req.user.userId;
-    const { sinceDate = null, untilDate = null, collectionId } = req.body;
+    const { collectionId, batchId = null } = req.body;
+    const ranges = req.body.ranges ?? [{ sinceDate: req.body.sinceDate || null, untilDate: req.body.untilDate || null }];
     const keyword = typeof req.body.keyword === 'string' ? req.body.keyword.trim() : '';
     const targetCount = Number(req.body.targetCount ?? 100);
 
     const invalid =
       (keyword.length < 2 || keyword.length > 255) ? 'Kata kunci harus 2 sampai 255 karakter' :
-      (sinceDate && !isDay(sinceDate)) ? 'Tanggal awal tidak valid' :
-      (untilDate && !isDay(untilDate)) ? 'Tanggal akhir tidak valid' :
-      (sinceDate && untilDate && sinceDate > untilDate) ? 'Tanggal awal harus sebelum tanggal akhir' :
-      (!Number.isInteger(targetCount) || targetCount < 10 || targetCount > MAX_TARGET)
-        ? `Target harus 10 sampai ${MAX_TARGET} tweet per job` : null;
+      (!Array.isArray(ranges) || !ranges.length || ranges.length > MAX_RANGES) ? 'Rentang tanggal tidak valid' :
+      (batchId !== null && !/^[\w-]{8,64}$/.test(batchId)) ? 'batchId tidak valid' :
+      ranges.map(rangeError).find(Boolean) ||
+      ((!Number.isInteger(targetCount) || targetCount < 10 || targetCount > MAX_TARGET)
+        ? `Target harus 10 sampai ${MAX_TARGET} tweet per job` : null);
     if (invalid) return res.status(400).json({ error: invalid, message: invalid });
 
     // Pencarian X mewajibkan login, jadi lebih baik ditolak sekarang daripada gagal di antrean.
@@ -66,31 +77,18 @@ router.post('/start', async (req, res) => {
       );
     }
 
-    const result = await submitCrawlJob(userId, keyword, targetCount, {
-      sinceDate, untilDate, collectionId: resolvedCollectionId
+    const { jobIds, created } = await submitCrawlJobs(userId, keyword, targetCount, {
+      ranges, collectionId: resolvedCollectionId, batchId
     });
-    
-    // Emit only to this user's socket room
-    const io = req.app.locals.io;
-    if (io) {
-      io.to(`user:${userId}`).emit('crawler:job_started', {
-        jobId: result.jobId,
-        userId,
-        keyword,
-        targetCount,
-        sinceDate,
-        untilDate,
-        status: 'queued'
+
+    if (created) {
+      req.app.locals.io?.to(`user:${userId}`).emit('crawler:job_started', {
+        jobId: jobIds[0], userId, keyword, targetCount, ...ranges[0], status: 'queued'
       });
     }
-    
-    return res.json({
-      success: true,
-      message: 'Crawling job started',
-      jobId: result.jobId,
-      status: result.status
-    });
-    
+
+    return res.json({ success: true, message: 'Crawling job started', jobId: jobIds[0], jobIds, status: 'queued' });
+
   } catch (error) {
     sendCrawlError(res, error, 'Gagal memulai crawling');
   }

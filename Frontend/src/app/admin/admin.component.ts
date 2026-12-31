@@ -1,205 +1,306 @@
-import { Component, OnInit } from '@angular/core';
-import { CommonModule } from '@angular/common';
+import { DatePipe } from '@angular/common';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { Component, OnDestroy, OnInit, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { HttpClient } from '@angular/common/http';
-import { AuthService } from '../services/auth.service';
+import { RouterLink } from '@angular/router';
+import { Observable, firstValueFrom } from 'rxjs';
 import { environment } from '../../environments/environment';
+import { StatusLabelPipe } from '../shared/status-label.pipe';
+import { describeAction } from './audit-actions';
 
-interface UserStats {
+type Tab = 'users' | 'crawler' | 'activity';
+
+interface Stats { users: number; demoAccounts: number; analyses: number; tweets: number; activeJobs: number; }
+
+interface AdminUser {
   id: number;
   username: string;
   email: string;
-  role: string;
-  created_at: string;
+  role: 'user' | 'admin';
   is_active: boolean;
-  analysis_count?: number;
-  last_login?: string;
+  is_self: boolean;
+  created_at: string;
+  last_login: string | null;
+  analyses: number;
+  sessions: number;
 }
 
-interface SystemStats {
-  totalUsers: number;
-  totalAnalyses: number;
-  totalWordLibraries: number;
-  recentActivity: any[];
+interface AdminJob {
+  job_id: string;
+  username: string;
+  keyword: string;
+  status: string;
+  status_message: string | null;
+  since_date: string | null;
+  until_date: string | null;
+  collected_count: number;
+  target_count: number;
 }
+
+interface AuditLog {
+  id: number;
+  action: string;
+  username: string | null;
+  ip_address: string | null;
+  device: string;
+  metadata: Record<string, unknown> | null;
+  created_at: string;
+}
+
+interface SuspiciousLogin { username: string; ip_address: string; attempts: number; last_attempt: string; }
+
+interface Page { page: number; totalPages: number; total: number; }
+
+const FIRST_PAGE: Page = { page: 1, totalPages: 1, total: 0 };
+const JOB_REFRESH_MS = 5000;
 
 @Component({
   selector: 'app-admin',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [DatePipe, FormsModule, RouterLink, StatusLabelPipe],
   templateUrl: './admin.component.html',
   styleUrls: ['./admin.component.css']
 })
-export class AdminComponent implements OnInit {
-  private apiUrl = environment.apiUrl;
-  
-  users: UserStats[] = [];
-  systemStats: SystemStats = {
-    totalUsers: 0,
-    totalAnalyses: 0,
-    totalWordLibraries: 0,
-    recentActivity: []
-  };
+export class AdminComponent implements OnInit, OnDestroy {
+  private http = inject(HttpClient);
+  private api = `${environment.apiUrl}/admin`;
+  private jobTimer?: ReturnType<typeof setInterval>;
+  private searchTimer?: ReturnType<typeof setTimeout>;
 
-  loading = false;
+  readonly describeAction = describeAction;
+  readonly tabs: { id: Tab; label: string }[] = [
+    { id: 'users', label: 'Pengguna' },
+    { id: 'crawler', label: 'Crawler' },
+    { id: 'activity', label: 'Aktivitas' }
+  ];
+
+  tab: Tab = 'users';
+  stats?: Stats;
+  busy = false;
   error = '';
   success = '';
 
-  // Filters and pagination
-  searchTerm = '';
-  selectedRole = '';
-  currentPage = 1;
-  itemsPerPage = 10;
+  users: AdminUser[] = [];
+  userPage = FIRST_PAGE;
+  userFilter = { search: '', role: '', account: 'real' };
+  newUser: { username: string; email: string; role: string } | null = null;
+  /** Kata sandi sementara; hanya ada di sini sampai admin menutupnya. */
+  issued: { username: string; password: string } | null = null;
+  copied = false;
 
-  constructor(
-    private http: HttpClient,
-    private authService: AuthService
-  ) {}
+  jobs: AdminJob[] = [];
+  jobPage = FIRST_PAGE;
+  jobStatus = '';
+
+  logs: AuditLog[] = [];
+  logPage = FIRST_PAGE;
+  logFilter = { search: '', group: '' };
+  suspicious: SuspiciousLogin[] = [];
 
   ngOnInit() {
-    this.loadSystemStats();
-    this.loadUsers();
+    this.refresh();
+    this.jobTimer = setInterval(() => {
+      if (this.tab === 'crawler' && !this.busy) this.refresh();
+    }, JOB_REFRESH_MS);
   }
 
-  async loadSystemStats() {
+  ngOnDestroy() {
+    clearInterval(this.jobTimer);
+    clearTimeout(this.searchTimer);
+  }
+
+  openTab(tab: Tab) {
+    this.tab = tab;
+    this.error = this.success = '';
+    this.refresh();
+  }
+
+  /** Muat ulang ringkasan dan isi tab yang sedang dibuka. */
+  async refresh() {
+    const load = { users: this.loadUsers, crawler: this.loadJobs, activity: this.loadLogs }[this.tab];
     try {
-      const headers = this.authService.getAuthHeaders();
-      const stats = await this.http.get<SystemStats>(`${this.apiUrl}/admin/stats`, { headers }).toPromise();
-      if (stats) {
-        this.systemStats = stats;
-      }
+      const [{ stats }] = await Promise.all([this.get<{ stats: Stats }>('stats'), load.call(this)]);
+      this.stats = stats;
     } catch (error) {
-      console.error('Error loading system stats:', error);
+      this.showError(error);
     }
   }
 
-  async loadUsers() {
-    this.loading = true;
+  async goTo(page: number) {
     try {
-      const headers = this.authService.getAuthHeaders();
-      const response = await this.http.get<{users: UserStats[]}>(`${this.apiUrl}/admin/users`, { headers }).toPromise();
-      if (response) {
-        this.users = response.users;
-      }
+      if (this.tab === 'users') await this.loadUsers(page);
+      else if (this.tab === 'crawler') await this.loadJobs(page);
+      else await this.loadLogs(page);
     } catch (error) {
-      console.error('Error loading users:', error);
-      this.error = 'Failed to load users';
-    }
-    this.loading = false;
-  }
-
-  async toggleUserStatus(userId: number, isActive: boolean) {
-    try {
-      const headers = this.authService.getAuthHeaders();
-      await this.http.put(`${this.apiUrl}/admin/users/${userId}/status`, {
-        isActive: !isActive
-      }, { headers }).toPromise();
-      
-      this.success = `User ${!isActive ? 'activated' : 'deactivated'} successfully`;
-      setTimeout(() => this.success = '', 3000);
-      
-      await this.loadUsers();
-    } catch (error) {
-      console.error('Error toggling user status:', error);
-      this.error = 'Failed to update user status';
-      setTimeout(() => this.error = '', 3000);
+      this.showError(error);
     }
   }
 
-  onRoleChange(event: Event, userId: number) {
-    const target = event.target as HTMLSelectElement;
-    if (target && target.value) {
-      this.changeUserRole(userId, target.value);
-    }
+  searchSoon() {
+    clearTimeout(this.searchTimer);
+    this.searchTimer = setTimeout(() => this.goTo(1), 300);
   }
 
-  async changeUserRole(userId: number, newRole: string) {
-    try {
-      const headers = this.authService.getAuthHeaders();
-      await this.http.put(`${this.apiUrl}/admin/users/${userId}/role`, {
-        role: newRole
-      }, { headers }).toPromise();
-      
-      this.success = `User role updated to ${newRole}`;
-      setTimeout(() => this.success = '', 3000);
-      
-      await this.loadUsers();
-    } catch (error) {
-      console.error('Error changing user role:', error);
-      this.error = 'Failed to update user role';
-      setTimeout(() => this.error = '', 3000);
-    }
+  get currentPage(): Page {
+    return { users: this.userPage, crawler: this.jobPage, activity: this.logPage }[this.tab];
   }
 
-  async deleteUser(userId: number, username: string) {
-    if (!confirm(`Are you sure you want to delete user "${username}"? This action cannot be undone.`)) {
-      return;
-    }
+  // ── Pengguna ──────────────────────────────────────────────────────────────
 
-    try {
-      const headers = this.authService.getAuthHeaders();
-      await this.http.delete(`${this.apiUrl}/admin/users/${userId}`, { headers }).toPromise();
-      
-      this.success = `User "${username}" deleted successfully`;
-      setTimeout(() => this.success = '', 3000);
-      
-      await this.loadUsers();
-      await this.loadSystemStats();
-    } catch (error) {
-      console.error('Error deleting user:', error);
-      this.error = 'Failed to delete user';
-      setTimeout(() => this.error = '', 3000);
-    }
-  }
-
-  get filteredUsers(): UserStats[] {
-    let filtered = this.users;
-
-    // Search filter
-    if (this.searchTerm) {
-      const term = this.searchTerm.toLowerCase();
-      filtered = filtered.filter(user => 
-        user.username.toLowerCase().includes(term) ||
-        user.email.toLowerCase().includes(term)
-      );
-    }
-
-    // Role filter
-    if (this.selectedRole) {
-      filtered = filtered.filter(user => user.role === this.selectedRole);
-    }
-
-    return filtered;
-  }
-
-  get paginatedUsers(): UserStats[] {
-    const start = (this.currentPage - 1) * this.itemsPerPage;
-    const end = start + this.itemsPerPage;
-    return this.filteredUsers.slice(start, end);
-  }
-
-  get totalPages(): number {
-    return Math.ceil(this.filteredUsers.length / this.itemsPerPage);
-  }
-
-  changePage(page: number) {
-    if (page >= 1 && page <= this.totalPages) {
-      this.currentPage = page;
-    }
-  }
-
-  formatDate(dateString: string): string {
-    return new Date(dateString).toLocaleDateString('id-ID', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
+  createUser() {
+    const form = this.newUser;
+    if (!form) return;
+    this.run(async () => {
+      this.issue(await this.send<{ username: string; password: string }>('post', 'users', form));
+      this.newUser = null;
+      return `Akun ${form.username} dibuat.`;
     });
   }
 
-  refresh() {
-    this.loadSystemStats();
-    this.loadUsers();
+  setActive(user: AdminUser, isActive: boolean) {
+    if (!isActive && !confirm(`Nonaktifkan ${user.username}? Pengguna ini langsung keluar dan job crawl-nya dihentikan.`)) return;
+    this.run(async () => {
+      await this.send('put', `users/${user.id}/status`, { isActive });
+      return `${user.username} ${isActive ? 'diaktifkan' : 'dinonaktifkan'}.`;
+    });
+  }
+
+  setRole(user: AdminUser, select: HTMLSelectElement) {
+    const role = select.value;
+    if (role === 'admin' && !confirm(`Jadikan ${user.username} admin? Pengguna ini akan mendapat semua hak di halaman ini.`)) {
+      select.value = user.role;
+      return;
+    }
+    this.run(async () => {
+      try {
+        await this.send('put', `users/${user.id}/role`, { role });
+      } catch (error) {
+        select.value = user.role;
+        throw error;
+      }
+      return `Peran ${user.username} diubah.`;
+    });
+  }
+
+  resetPassword(user: AdminUser) {
+    if (!confirm(`Atur ulang kata sandi ${user.username}? Kata sandi lama tidak berlaku lagi dan semua sesinya diakhiri.`)) return;
+    this.run(async () => {
+      this.issue(await this.send<{ username: string; password: string }>('post', `users/${user.id}/reset-password`));
+      return '';
+    });
+  }
+
+  endSessions(user: AdminUser) {
+    if (!confirm(`Keluarkan ${user.username} dari semua perangkat?`)) return;
+    this.run(async () => {
+      const { ended } = await this.send<{ ended: number }>('delete', `users/${user.id}/sessions`);
+      return `${ended} sesi ${user.username} diakhiri.`;
+    });
+  }
+
+  deleteUser(user: AdminUser) {
+    if (!confirm(`Hapus ${user.username} beserta semua data dan analisisnya? Tindakan ini tidak bisa dibatalkan.`)) return;
+    this.run(async () => {
+      await this.send('delete', `users/${user.id}`);
+      return `${user.username} dihapus.`;
+    });
+  }
+
+  deleteDemoAccounts() {
+    if (!confirm('Hapus semua akun demo? Pengunjung yang sedang mencoba demo akan langsung keluar.')) return;
+    this.run(async () => {
+      const { deleted } = await this.send<{ deleted: number }>('delete', 'demo-accounts');
+      return `${deleted} akun demo dihapus.`;
+    });
+  }
+
+  async copyPassword() {
+    if (!this.issued) return;
+    try {
+      await navigator.clipboard.writeText(this.issued.password);
+      this.copied = true;
+    } catch {
+      this.error = 'Tidak bisa menyalin otomatis. Pilih teksnya lalu salin manual.';
+    }
+  }
+
+  // ── Crawler ───────────────────────────────────────────────────────────────
+
+  isRunning = (job: AdminJob) => job.status === 'queued' || job.status === 'processing';
+
+  cancelJob(job: AdminJob) {
+    if (!confirm(`Batalkan pengambilan "${job.keyword}" milik ${job.username}?`)) return;
+    this.run(async () => {
+      await this.send('post', `crawler-jobs/${job.job_id}/cancel`);
+      return 'Job dibatalkan.';
+    });
+  }
+
+  stopAllJobs() {
+    if (!confirm('Hentikan semua job crawl milik semua pengguna? Tweet yang sudah terkumpul tetap tersimpan.')) return;
+    this.run(async () => {
+      const { cancelled } = await this.send<{ cancelled: number }>('post', 'crawler-jobs/stop-all');
+      return `${cancelled} job dihentikan.`;
+    });
+  }
+
+  // ── Pemuatan data ─────────────────────────────────────────────────────────
+
+  private async loadUsers(page = this.userPage.page): Promise<void> {
+    const data = await this.get<Page & { users: AdminUser[] }>('users', { ...this.userFilter, page });
+    // Halaman terakhir bisa hilang setelah penghapusan.
+    if (page > data.totalPages) return this.loadUsers(data.totalPages);
+    this.users = data.users;
+    this.userPage = data;
+  }
+
+  private async loadJobs(page = this.jobPage.page): Promise<void> {
+    const data = await this.get<Page & { jobs: AdminJob[] }>('crawler-jobs', { status: this.jobStatus, page });
+    if (page > data.totalPages) return this.loadJobs(data.totalPages);
+    this.jobs = data.jobs;
+    this.jobPage = data;
+  }
+
+  private async loadLogs(page = this.logPage.page) {
+    const [data, { logins }] = await Promise.all([
+      this.get<Page & { logs: AuditLog[] }>('audit-logs', { ...this.logFilter, page }),
+      this.get<{ logins: SuspiciousLogin[] }>('suspicious-logins')
+    ]);
+    this.logs = data.logs;
+    this.logPage = data;
+    this.suspicious = logins;
+  }
+
+  private issue({ username, password }: { username: string; password: string }) {
+    this.issued = { username, password };
+    this.copied = false;
+  }
+
+  /** Jalankan satu tindakan, tampilkan hasilnya, lalu muat ulang tab. */
+  private async run(action: () => Promise<string>) {
+    if (this.busy) return;
+    this.busy = true;
+    this.error = this.success = '';
+    try {
+      this.success = await action();
+      await this.refresh();
+    } catch (error) {
+      this.showError(error);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private showError(error: unknown) {
+    this.error = (error instanceof HttpErrorResponse && error.error?.error) || 'Server tidak bisa dihubungi. Coba lagi.';
+  }
+
+  private get<T>(path: string, params: Record<string, string | number> = {}): Promise<T> {
+    return firstValueFrom(this.http.get<T>(`${this.api}/${path}`, { params }));
+  }
+
+  private send<T>(method: 'post' | 'put' | 'delete', path: string, body: object = {}): Promise<T> {
+    const request: Observable<T> = this.http.request<T>(method, `${this.api}/${path}`, { body });
+    return firstValueFrom(request);
   }
 }

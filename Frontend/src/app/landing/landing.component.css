@@ -1,16 +1,22 @@
-:host { display: block; background: var(--surface); }
-.page { max-width: 1080px; margin: 0 auto; padding: 0 24px 64px; }
+:host { display: block; }
+.hero { background: var(--brand-gradient); color: var(--accent-100); }
+.hero-inner, .page { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+.page { padding-bottom: 64px; }
+.top a:focus-visible, .actions button:focus-visible { outline-color: #fff; }
 .top { display: flex; justify-content: space-between; align-items: center; height: 64px; }
-.brand { font-weight: 700; color: var(--ink); }
+.brand, .top a { color: #fff; }
+.brand { font-weight: 700; }
 
-.intro { max-width: 720px; padding: 56px 0 48px; }
-.intro h1 { margin: 0 0 16px; font-size: clamp(1.9rem, 4.6vw, 3rem); font-weight: 700; line-height: 1.12; letter-spacing: -0.02em; }
+.intro { max-width: 720px; padding: 48px 0 112px; }
+.intro h1 { margin: 0 0 16px; color: #fff; font-size: clamp(1.9rem, 4.6vw, 3rem); font-weight: 700; line-height: 1.12; letter-spacing: -0.02em; }
 .intro p { margin: 0; max-width: 60ch; font-size: 1.1rem; }
-.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-top: 28px; color: var(--muted); }
-.actions button { padding: 0.75rem 1.5rem; font-weight: 600; }
-.intro .error { margin-top: 16px; font-size: 1rem; color: var(--neg); }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-top: 28px; }
+.actions button { padding: 0.75rem 1.5rem; font-weight: 600; background: #fff; color: var(--accent-700); }
+.actions button:hover:not(:disabled) { background: var(--accent-100); }
+.intro .error { margin-top: 16px; font-size: 1rem; color: #fff; }
 
-.preview { border: 1px solid var(--line); border-radius: var(--radius); padding: 24px; }
+/* Kartu naik menimpa bagian biru supaya terlihat sebagai isi utama. */
+.preview { position: relative; margin-top: -64px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 24px; }
 .preview-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 16px; margin-bottom: 16px; color: var(--muted); }
 .preview-head h2 { margin: 0; font-size: 1.15rem; }
 .strip { display: flex; gap: 2px; height: 28px; }
@@ -41,7 +47,7 @@ figure { margin: 0; }
 .screens img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: var(--radius); }
 figcaption { margin-top: 10px; color: var(--muted); }
 
-.about { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px; padding-top: 40px; border-top: 1px solid var(--line); }
+.about { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px; padding: 32px 24px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
 .about p { margin: 0 0 12px; max-width: 52ch; }
 .contact { display: flex; flex-wrap: wrap; gap: 8px 20px; }
 .stack { margin: 0; }
@@ -50,9 +56,10 @@ figcaption { margin-top: 10px; color: var(--muted); }
 .stack dd { margin: 0; color: var(--ink); }
 
 @media (max-width: 760px) {
-  .page { padding: 0 16px 40px; }
-  .intro { padding: 28px 0 32px; }
-  .preview { padding: 16px; }
+  .hero-inner, .page { padding: 0 16px; }
+  .page { padding-bottom: 40px; }
+  .intro { padding: 24px 0 96px; }
+  .preview, .about { padding: 16px; }
   .preview table .num { display: none; }
   .flow ol { grid-template-columns: 1fr; gap: 20px; }
   .flow, .screens { padding-top: 44px; }

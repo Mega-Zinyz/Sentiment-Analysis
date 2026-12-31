@@ -1,145 +1,55 @@
 const jwt = require('jsonwebtoken');
 const { getDb } = require('../config/mysql-database');
 const { isBlockedForDemo } = require('../utils/demoAccount');
-
 const JWT_SECRET = require('../utils/jwtSecret');
 
-// Track which users have been logged (so we only log once per session)
-const loggedUsers = new Set();
+const bearerToken = (req) => req.headers.authorization?.split(' ')[1];
 
-// Authentication middleware
-const authenticateToken = async (req, res, next) => {
-  const authHeader = req.headers['authorization'];
-  let token = authHeader && authHeader.split(' ')[1]; // Bearer TOKEN
-  
-  // For export endpoints, also check query parameter (for direct download links)
-  if (!token && req.query.token) {
-    token = req.query.token;
-    console.log('🔍 Using token from query parameter');
-  }
-  
-  if (!token) {
-    console.log('❌ No token provided');
-    return res.status(401).json({ error: 'Access token required' });
-  }
-  
+const toRequestUser = ({ id, username, email, role }) => ({ userId: id, username, email, role });
+
+/** Baris pengguna pemilik token, atau null bila sesinya berakhir atau akunnya nonaktif. Melempar bila JWT tidak sah. */
+async function findSessionUser(token) {
+  const { userId } = jwt.verify(token, JWT_SECRET);
+  const db = getDb();
+  const [[session]] = await db.execute(
+    'SELECT id FROM user_sessions WHERE token = ? AND expires_at > NOW() LIMIT 1', [token]
+  );
+  if (!session) return null;
+  const [[user]] = await db.execute('SELECT * FROM users WHERE id = ? AND is_active = TRUE', [userId]);
+  return user || null;
+}
+
+/** Wajib login. Token boleh lewat `?token=` untuk tautan unduhan langsung. */
+async function authenticateToken(req, res, next) {
+  const token = bearerToken(req) || req.query.token;
+  if (!token) return res.status(401).json({ error: 'Access token required' });
+
   try {
-    // Verify JWT token
-    const decoded = jwt.verify(token, JWT_SECRET);
-    
-    // Check if session exists and is valid
-    const db = getDb();
-    const [sessions] = await db.execute(
-      'SELECT * FROM user_sessions WHERE token = ? AND expires_at > NOW()',
-      [token]
-    );
-    
-    const session = sessions.length > 0 ? sessions[0] : null;
-    
-    if (!session) {
-      console.log('❌ No valid session found');
-      return res.status(401).json({ error: 'Invalid or expired token' });
-    }
-    
-    // Get user details
-    const [users] = await db.execute(
-      'SELECT * FROM users WHERE id = ? AND is_active = TRUE',
-      [decoded.userId]
-    );
-    
-    if (users.length === 0) {
-      console.log('❌ User not found or inactive');
-      return res.status(401).json({ error: 'User not found or inactive' });
-    }
-    
-    const user = users[0];
-
+    const user = await findSessionUser(token);
+    if (!user) return res.status(401).json({ error: 'Invalid or expired token' });
     if (isBlockedForDemo(user, req.method, req.originalUrl)) {
       return res.status(403).json({ error: 'Fitur ini dinonaktifkan di akun demo.' });
     }
-    
-    // Log authentication only once per user session
-    const userKey = `${user.id}_${token.slice(-8)}`;
-    if (!loggedUsers.has(userKey)) {
-      console.log('🔍 Verifying JWT token...');
-      console.log('✅ JWT verified for user:', decoded.userId);
-      console.log('🔍 Checking session in database...');
-      console.log('📊 Sessions found:', sessions.length);
-      console.log('🔍 Getting user details for ID:', decoded.userId);
-      console.log('✅ User authenticated:', user.username);
-      loggedUsers.add(userKey);
-    }
-    
-    // Attach user info to request
-    req.user = {
-      userId: user.id,
-      username: user.username,
-      email: user.email,
-      role: user.role
-    };
-    
-    next();
+    req.user = toRequestUser(user);
   } catch (error) {
-    console.error('❌ Authentication error:', error);
+    console.error('❌ Authentication error:', error.message);
     return res.status(403).json({ error: 'Invalid token' });
   }
-};
-
-// Admin role middleware
-const requireAdmin = (req, res, next) => {
-  if (req.user && req.user.role === 'admin') {
-    next();
-  } else {
-    res.status(403).json({ error: 'Admin access required' });
-  }
-};
-
-// Optional authentication (for public endpoints that can work with or without auth)
-const optionalAuth = async (req, res, next) => {
-  const authHeader = req.headers['authorization'];
-  const token = authHeader && authHeader.split(' ')[1];
-  
-  if (!token) {
-    req.user = null;
-    return next();
-  }
-  
-  try {
-    const decoded = jwt.verify(token, JWT_SECRET);
-    
-    const db = getDb();
-    const [sessions] = await db.execute(
-      'SELECT * FROM user_sessions WHERE token = ? AND expires_at > NOW()',
-      [token]
-    );
-    
-    if (sessions.length > 0) {
-      const [users] = await db.execute(
-        'SELECT * FROM users WHERE id = ? AND is_active = TRUE',
-        [decoded.userId]
-      );
-      
-      if (users.length > 0) {
-        const user = users[0];
-        req.user = {
-          userId: user.id,
-          username: user.username,
-          email: user.email,
-          role: user.role
-        };
-      }
-    }
-  } catch (error) {
-    // Ignore auth errors for optional auth
-    console.log('Optional auth error (ignored):', error.message);
-    req.user = null;
-  }
-  
   next();
-};
+}
 
-module.exports = {
-  authenticateToken,
-  requireAdmin,
-  optionalAuth
-};
+/** Dipasang setelah authenticateToken. */
+function requireAdmin(req, res, next) {
+  if (req.user?.role === 'admin') return next();
+  res.status(403).json({ error: 'Admin access required' });
+}
+
+/** Boleh tanpa login; `req.user` bernilai null bila token tidak ada atau tidak berlaku. */
+async function optionalAuth(req, res, next) {
+  const token = bearerToken(req);
+  const user = token ? await findSessionUser(token).catch(() => null) : null;
+  req.user = user && toRequestUser(user);
+  next();
+}
+
+module.exports = { authenticateToken, requireAdmin, optionalAuth };

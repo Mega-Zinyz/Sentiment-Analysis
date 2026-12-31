@@ -40,6 +40,8 @@ interface CrawlJob {
   untilDate?: string | null;
 }
 
+type JobSortKey = 'sinceDate' | 'collectedCount';
+
 interface LiveLog {
   time: string;
   message: string;
@@ -110,6 +112,8 @@ export class CrawlerNewComponent implements OnInit, OnDestroy {
   jobSearchQuery = '';
   jobsPage = 1;
   readonly jobsPageSize = 8;
+  /** null = urutan dari server: kiriman terbaru di atas, bulan demi bulan. */
+  jobSort: { key: JobSortKey; direction: 1 | -1 } | null = null;
 
   // Tweet bulk selection
   selectedTweetIds = new Set<number>();
@@ -469,7 +473,7 @@ export class CrawlerNewComponent implements OnInit, OnDestroy {
     try {
       const cid = encodeURIComponent(this.selectedCollection.collectionId);
       const response = await lastValueFrom(
-        this.http.get<any>(`${environment.apiUrl}/crawler/jobs?limit=50&collectionId=${cid}`)
+        this.http.get<any>(`${environment.apiUrl}/crawler/jobs?limit=500&collectionId=${cid}`)
       );
       if (response?.success) {
         this.jobs = response.jobs.map((j: any) => ({
@@ -515,7 +519,9 @@ export class CrawlerNewComponent implements OnInit, OnDestroy {
     const end   = new Date(this.untilDate + 'T00:00:00');
     if (start > end) return [];
 
-    const fmt = (d: Date) => d.toISOString().slice(0, 10);
+    // Tanggal lokal; toISOString() memakai UTC sehingga di Indonesia mundur sehari.
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const fmt = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
     const chunks: { since: string; until: string; label: string }[] = [];
 
     let curYear  = start.getFullYear();
@@ -585,6 +591,26 @@ export class CrawlerNewComponent implements OnInit, OnDestroy {
     }
   }
 
+  /**
+   * Kirim semua rentang dalam satu permintaan. Saat koneksi putus dicoba lagi;
+   * batchId yang sama membuat server tidak membuat job ganda.
+   */
+  private async postCrawl(body: object): Promise<any> {
+    const batchId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await lastValueFrom(this.http.post<any>(`${environment.apiUrl}/crawler/start`, { ...body, batchId }));
+      } catch (error: any) {
+        if (![0, 502, 503, 504].includes(error?.status)) throw error;
+        if (attempt === 6) {
+          throw { error: { error: 'Koneksi ke server terputus. Muat ulang halaman dan cek daftar job sebelum mengirim lagi.' } };
+        }
+        this.addLog(`Koneksi terputus, mencoba lagi (${attempt}/5)`, 'info');
+        await new Promise((resolve) => setTimeout(resolve, 3000));
+      }
+    }
+  }
+
   async submitCrawlJob() {
     const now = Date.now();
     if (this.isSubmitting || now < this.submitCooldownUntil) {
@@ -619,62 +645,35 @@ export class CrawlerNewComponent implements OnInit, OnDestroy {
       this.isSubmitting = true;
       this.submitCooldownUntil = Date.now() + 3000;
 
+      const response = await this.postCrawl({
+        collectionId: this.selectedCollection!.collectionId,
+        keyword: query,
+        targetCount: this.targetCount,
+        ranges: isMulti
+          ? chunks.map(({ since, until }) => ({ sinceDate: since, untilDate: until }))
+          : [{ sinceDate: this.sinceDate || null, untilDate: this.untilDate || null }],
+      });
+      if (!response?.success) {
+        this.setError(response?.message || 'Gagal memulai crawling');
+        return;
+      }
+
+      this.liveJob = {
+        jobId: response.jobId,
+        keyword: isMulti ? `${query} (${chunks[0].label})` : query,
+        status: 'queued',
+        targetCount: this.targetCount,
+        collectedCount: 0,
+        progress: 0,
+        createdAt: new Date().toISOString()
+      };
+      this.viewingJobId = response.jobId;
       if (isMulti) {
-        let firstSet = false;
-        for (const chunk of chunks) {
-          const response = await lastValueFrom(
-            this.http.post<any>(`${environment.apiUrl}/crawler/start`, {
-              collectionId: this.selectedCollection!.collectionId,
-              keyword: query,
-              targetCount: this.targetCount,
-              sinceDate: chunk.since,
-              untilDate: chunk.until,
-            })
-          );
-          if (response?.success && !firstSet) {
-            firstSet = true;
-            this.liveJob = {
-              jobId: response.jobId,
-              keyword: `${query} (${chunk.label})`,
-              status: 'queued',
-              targetCount: this.targetCount,
-              collectedCount: 0,
-              progress: 0,
-              createdAt: new Date().toISOString()
-            };
-          }
-          this.addLog(`Job dikirim: "${query}" — ${chunk.label}`, 'info');
-          await new Promise(resolve => setTimeout(resolve, 200));
-        }
+        this.addLog(`${chunks.length} job dikirim: "${query}", ${chunks[0].label} sampai ${chunks[chunks.length - 1].label}`, 'info');
         this.setSuccess(`${chunks.length} job crawl berhasil dikirim (1 job per bulan)!`);
       } else {
-        const response = await lastValueFrom(
-          this.http.post<any>(`${environment.apiUrl}/crawler/start`, {
-            collectionId: this.selectedCollection!.collectionId,
-            keyword: query,
-            targetCount: this.targetCount,
-            sinceDate: this.sinceDate || undefined,
-            untilDate: this.untilDate || undefined,
-          })
-        );
-
-        if (response?.success) {
-          this.liveJob = {
-            jobId: response.jobId,
-            keyword: query,
-            status: 'queued',
-            targetCount: this.targetCount,
-            collectedCount: 0,
-            progress: 0,
-            createdAt: new Date().toISOString()
-          };
-          this.viewingJobId = response.jobId;
-          this.addLog(`Job dikirim: "${query}" (target: ${this.targetCount})`, 'info', response.jobId);
-          this.setSuccess('Crawling dimulai! Pantau progress di panel monitor.');
-        } else {
-          this.setError(response?.message || 'Gagal memulai crawling');
-          return;
-        }
+        this.addLog(`Job dikirim: "${query}" (target: ${this.targetCount})`, 'info', response.jobId);
+        this.setSuccess('Crawling dimulai! Pantau progress di panel monitor.');
       }
 
       this.showCrawlForm = false;
@@ -800,7 +799,32 @@ export class CrawlerNewComponent implements OnInit, OnDestroy {
 
   get pagedJobs(): CrawlJob[] {
     const start = (this.jobsPage - 1) * this.jobsPageSize;
-    return this.filteredJobs.slice(start, start + this.jobsPageSize);
+    return this.sortedJobs.slice(start, start + this.jobsPageSize);
+  }
+
+  private get sortedJobs(): CrawlJob[] {
+    if (!this.jobSort) return this.filteredJobs;
+    const { key, direction } = this.jobSort;
+    return [...this.filteredJobs].sort((a, b) => {
+      const [x, y] = [a[key] ?? '', b[key] ?? ''];
+      return x === y ? 0 : (x < y ? -direction : direction);
+    });
+  }
+
+  /** Klik pertama: terbaru/terbanyak dulu. Klik berikutnya membalik arahnya. */
+  sortJobs(key: JobSortKey) {
+    const direction = this.jobSort?.key === key && this.jobSort.direction === -1 ? 1 : -1;
+    this.jobSort = { key, direction };
+    this.jobsPage = 1;
+  }
+
+  ariaSort(key: JobSortKey): 'ascending' | 'descending' | null {
+    if (this.jobSort?.key !== key) return null;
+    return this.jobSort.direction === 1 ? 'ascending' : 'descending';
+  }
+
+  sortIcon(key: JobSortKey): string {
+    return { ascending: 'fa-sort-up', descending: 'fa-sort-down', none: 'fa-sort' }[this.ariaSort(key) ?? 'none'];
   }
 
   onJobSearchChange() {

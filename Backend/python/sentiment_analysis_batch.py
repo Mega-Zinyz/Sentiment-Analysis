@@ -12,7 +12,6 @@ if sys.platform.startswith('win'):
     sys.stdout.reconfigure(encoding='utf-8')
     sys.stderr.reconfigure(encoding='utf-8')
 
-from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.naive_bayes import MultinomialNB, ComplementNB
 from sklearn.pipeline import Pipeline
 from sklearn.metrics import (
@@ -20,57 +19,10 @@ from sklearn.metrics import (
     confusion_matrix
 )
 from sklearn.model_selection import cross_val_score, train_test_split
-import re
-import spacy
-from Sastrawi.Stemmer.StemmerFactory import StemmerFactory
 
-# Load spaCy multilingual model (required)
-try:
-    nlp = spacy.load("xx_ent_wiki_sm")
-except OSError:
-    raise OSError(
-        "spaCy model 'xx_ent_wiki_sm' tidak ditemukan. "
-        "Jalankan: python -m spacy download xx_ent_wiki_sm"
-    )
-
-# Sastrawi Indonesian stemmer (required)
-factory = StemmerFactory()
-stemmer = factory.create_stemmer()
-
-# Base Indonesian stopwords (Sastrawi-compatible)
-_BASE_STOPWORDS = set([
-    'yang', 'dan', 'di', 'ke', 'dari', 'ini', 'itu', 'untuk', 'dengan', 'pada',
-    'adalah', 'atau', 'juga', 'tidak', 'sudah', 'karena', 'jadi', 'oleh', 'sebagai',
-    'akan', 'dalam', 'bagi', 'lebih', 'lagi', 'agar', 'supaya', 'sehingga',
-    'sebelum', 'sesudah', 'setelah', 'tanpa', 'selama', 'seluruh', 'semua', 'saja',
-    'masih', 'telah', 'bahwa', 'atas', 'antara', 'mereka', 'kami', 'kita', 'anda',
-    'saya', 'aku', 'dia', 'ia', 'kau', 'mu', 'ku', 'nya', 'pun', 'lah', 'punya',
-    'apa', 'siapa', 'bagaimana', 'mengapa', 'dimana', 'kapan', 'berapa', 'dapat',
-    'bisa', 'harus', 'boleh', 'mau', 'ingin', 'perlu', 'ada', 'buat', 'guna',
-    'terhadap', 'kepada', 'tentang', 'seperti', 'hingga', 'sebab', 'dg', 'dgn',
-    'rt', 'via', 'amp', 'co', 'id', 'com', 'www', 'http', 'https',
-])
-
-# Extra stopwords — URL fragments, abbreviations, and informal slang
-_EXTRA_STOPWORDS = set([
-    # URL & tracker fragments
-    'com', 'http', 'https', 'www', 'dlvr', 'utm', 'bit', 'ly', 'goo', 'gl',
-    'tco', 'pic', 'net', 'org', 'io',
-    # Social-media noise
-    'rt', 'amp', 'via',
-    # Common informal abbreviations
-    'yg', 'ga', 'gak', 'ngga', 'nggak', 'nya', 'dgn', 'dr', 'utk',
-    'tdk', 'jd', 'aja', 'dpt', 'krn', 'spy', 'udh', 'udah', 'blm',
-    'sm', 'jgn', 'klo', 'kl', 'tp', 'tpi', 'ttg', 'org',
-    # Filler / interjections
-    'sih', 'nih', 'deh', 'dong', 'kah', 'lho', 'loh', 'wah', 'nah',
-    'hmm', 'hah', 'yah', 'ya', 'iya', 'oke',
-    # Domain-specific noise (adjust per dataset)
-    'ika', 'undip',
-])
-
-# Combined stopword set used for TF-IDF and preprocessing
-INDONESIAN_STOPWORDS = _BASE_STOPWORDS | _EXTRA_STOPWORDS
+from text_model import (
+    MODEL_NAME, build_vectorizer, predict_texts, preprocess_text, train_model
+)
 
 # Label display order expected by the frontend HTML template
 LABEL_DISPLAY_ORDER = ['Positive', 'Negative', 'Neutral']
@@ -78,70 +30,9 @@ LABEL_DISPLAY_ORDER = ['Positive', 'Negative', 'Neutral']
 
 class BatchSentimentAnalyzer:
     def __init__(self):
-        # Placeholder — replaced in train() with ComplementNB
-        self.pipeline = Pipeline([
-            ('tfidf', TfidfVectorizer(
-                max_features=5000,
-                stop_words=list(INDONESIAN_STOPWORDS),
-                ngram_range=(1, 2),
-                lowercase=True,
-                strip_accents='unicode',
-                token_pattern=r'\b[a-zA-Z][a-zA-Z0-9]*\b'
-            )),
-            ('classifier', ComplementNB(alpha=1.0))
-        ])
-
-    # ── Preprocessing ────────────────────────────────────────────────────────
-
-    def spacy_process(self, text):
-        if not text:
-            return text
-        doc = nlp(text)
-        tokens = []
-        for token in doc:
-            if token.is_punct or token.is_space or token.like_num:
-                continue
-            word = token.text.lower()
-            if word in INDONESIAN_STOPWORDS:
-                continue
-            if len(word) > 2:
-                tokens.append(word)
-        return ' '.join(tokens)
-
-    def stem_text(self, text):
-        if not text:
-            return text
-        try:
-            return stemmer.stem(text)
-        except Exception as e:
-            print(f"Stemming error: {e}", file=sys.stderr)
-            return text
-
-    def preprocess_text(self, text):
-        if not text:
-            return ""
-        text = text.lower()
-        text = re.sub(r'http\S+|www\S+|https\S+', '', text, flags=re.MULTILINE)
-        text = re.sub(r'@\w+|#\w+', '', text)
-        text = re.sub(r'\brt\b', '', text)
-        text = re.sub(r'\s+', ' ', text).strip()
-        text = self.spacy_process(text)
-        text = self.stem_text(text)
-        text = re.sub(r'[^a-zA-Z\s]', '', text)
-        text = re.sub(r'\s+', ' ', text).strip()
-        return text
+        self.pipeline = None
 
     # ── Helpers ──────────────────────────────────────────────────────────────
-
-    def _tfidf_kwargs(self):
-        return dict(
-            max_features=5000,
-            stop_words=list(INDONESIAN_STOPWORDS),
-            ngram_range=(1, 2),
-            lowercase=True,
-            strip_accents='unicode',
-            token_pattern=r'\b[a-zA-Z][a-zA-Z0-9]*\b'
-        )
 
     def _build_metrics_dict(self, accuracy, report, cm, all_labels, cv_scores, train_n, test_n):
         """
@@ -230,7 +121,7 @@ class BatchSentimentAnalyzer:
             for item in training_data:
                 if 'text' not in item or 'label' not in item:
                     continue
-                text = self.preprocess_text(item['text'])
+                text = preprocess_text(item['text'])
                 if len(text) > 0:
                     texts.append(text)
                     # Normalize to Title case so labels always match LABEL_DISPLAY_ORDER
@@ -263,7 +154,7 @@ class BatchSentimentAnalyzer:
                     print(f"Split → train: {len(X_train)} | test: {len(X_test)} ({int(test_split*100)}%)")
 
                     # ── Shared TF-IDF: fit ONLY on train, transform both ─────
-                    tfidf_eval    = TfidfVectorizer(**self._tfidf_kwargs())
+                    tfidf_eval    = build_vectorizer()
                     X_train_tfidf = tfidf_eval.fit_transform(X_train)
                     X_test_tfidf  = tfidf_eval.transform(X_test)   # test set NEVER seen by TF-IDF
 
@@ -282,7 +173,7 @@ class BatchSentimentAnalyzer:
 
                     try:
                         mnb_cv_pipe   = Pipeline([
-                            ('tfidf', TfidfVectorizer(**self._tfidf_kwargs())),
+                            ('tfidf', build_vectorizer()),
                             ('clf',   MultinomialNB(alpha=1.0))
                         ])
                         mnb_cv_scores = cross_val_score(mnb_cv_pipe, X_train, y_train, cv=cv_folds)
@@ -299,15 +190,8 @@ class BatchSentimentAnalyzer:
 
                     # ── 2. PRIMARY: ComplementNB + balanced sample_weight ────
                     print("\n[Primary] ComplementNB + balanced sample_weight...")
-                    classes_tr, counts_tr = np.unique(y_train, return_counts=True)
-                    weight_map = dict(
-                        zip(classes_tr, len(y_train) / (len(classes_tr) * counts_tr))
-                    )
-                    sw_train = np.array([weight_map[y] for y in y_train])
-
-                    cnb = ComplementNB(alpha=1.0)
-                    cnb.fit(X_train_tfidf, y_train, sample_weight=sw_train)
-                    cnb_preds = cnb.predict(X_test_tfidf)
+                    cnb_model = train_model(X_train, y_train)
+                    cnb_preds = cnb_model.predict(X_test)
                     cnb_acc   = accuracy_score(y_test, cnb_preds)
                     cnb_rep   = classification_report(
                         y_test, cnb_preds, output_dict=True, zero_division=0
@@ -317,7 +201,7 @@ class BatchSentimentAnalyzer:
                     # CV without sample_weight (approximation for reporting)
                     try:
                         cnb_cv_pipe   = Pipeline([
-                            ('tfidf', TfidfVectorizer(**self._tfidf_kwargs())),
+                            ('tfidf', build_vectorizer()),
                             ('clf',   ComplementNB(alpha=1.0))
                         ])
                         cnb_cv_scores = cross_val_score(cnb_cv_pipe, X_train, y_train, cv=cv_folds)
@@ -346,18 +230,7 @@ class BatchSentimentAnalyzer:
 
             # ── Final model: ComplementNB + sample_weight on ALL data ────────
             print("\nTraining final ComplementNB model on all data...")
-            classes_all, counts_all = np.unique(labels, return_counts=True)
-            weight_map_all = dict(
-                zip(classes_all, len(labels) / (len(classes_all) * counts_all))
-            )
-            sw_all = np.array([weight_map_all[y] for y in labels])
-
-            self.pipeline = Pipeline([
-                ('tfidf',      TfidfVectorizer(**self._tfidf_kwargs())),
-                ('classifier', ComplementNB(alpha=1.0))
-            ])
-            # Pass sample_weight via Pipeline's step-namespaced fit_params
-            self.pipeline.fit(texts, labels, classifier__sample_weight=sw_all)
+            self.pipeline = train_model(texts, labels)
 
             train_preds    = self.pipeline.predict(texts)
             train_accuracy = accuracy_score(labels, train_preds)
@@ -372,7 +245,7 @@ class BatchSentimentAnalyzer:
             training_metrics = {
                 'training_accuracy':     float(train_accuracy),
                 'training_samples':      len(texts),
-                'model':                 'ComplementNB+balanced_weight',
+                'model':                 MODEL_NAME,
                 'classification_report': train_report
             }
             print(f"Final model training accuracy: {train_accuracy:.4f}")
@@ -391,56 +264,9 @@ class BatchSentimentAnalyzer:
 
     def predict(self, texts):
         """Predict sentiment for a list of texts using the trained final model."""
-        try:
-            if not hasattr(self.pipeline, 'predict'):
-                raise ValueError("Model not trained. Call train() first.")
-
-            processed_texts = [self.preprocess_text(text) for text in texts]
-            valid_indices   = [i for i, t in enumerate(processed_texts) if len(t) > 0]
-            valid_texts     = [processed_texts[i] for i in valid_indices]
-
-            if len(valid_texts) == 0:
-                print("Warning: No valid texts for prediction", file=sys.stderr)
-                return []
-
-            print(f"Predicting sentiment for {len(valid_texts)} texts")
-
-            predictions  = self.pipeline.predict(valid_texts)
-            probabilities = self.pipeline.predict_proba(valid_texts)
-
-            results   = []
-            valid_idx = 0
-
-            for i, text in enumerate(processed_texts):
-                if len(text) > 0:
-                    pred       = predictions[valid_idx]
-                    proba      = probabilities[valid_idx]
-                    confidence = float(max(proba))
-
-                    results.append({
-                        'text':       texts[i],
-                        'label':      pred,
-                        'confidence': confidence,
-                        'probabilities': {
-                            label: float(prob)
-                            for label, prob in zip(self.pipeline.classes_, proba)
-                        }
-                    })
-                    valid_idx += 1
-                else:
-                    results.append({
-                        'text':       texts[i],
-                        'label':      'neutral',
-                        'confidence': 0.33,
-                        'probabilities': {'positive': 0.33, 'negative': 0.33, 'neutral': 0.34}
-                    })
-
-            print(f"Prediction completed for {len(results)} items")
-            return results
-
-        except Exception as e:
-            print(f"Error during prediction: {str(e)}", file=sys.stderr)
-            raise
+        if self.pipeline is None:
+            raise ValueError("Model not trained. Call train() first.")
+        return predict_texts(self.pipeline, texts)
 
 
 def main():

@@ -1,4 +1,5 @@
 import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
+import { Subscription } from 'rxjs';
 import { DataCleaningComponent } from './data-cleaning/data-cleaning.component';
 import { StatusLabelPipe } from '../shared/status-label.pipe';
 import { CommonModule } from '@angular/common';
@@ -159,9 +160,19 @@ export class RawDataAnalysisComponent implements OnInit, OnDestroy {
     });
   }
 
+  private modeSubscription?: Subscription;
+
   ngOnInit() {
     this.loadSessions();
     this.checkCrawlerSessionParam();
+    // ?mode=upload membuka formulir unggah, dipakai panduan demo.
+    this.modeSubscription = this.route.queryParamMap.subscribe((params) => {
+      const mode = params.get('mode');
+      if (!mode) return;
+      this.backToModeSelection();
+      if (mode === 'upload') this.selectUploadFile();
+      this.router.navigate([], { replaceUrl: true });
+    });
 
     // Start auto-refresh for sessions list
     this.startAutoRefresh();
@@ -212,6 +223,14 @@ export class RawDataAnalysisComponent implements OnInit, OnDestroy {
   }
 
   // ========== File Upload ==========
+
+  useSampleData() {
+    this.selectedFile = null;
+    this.http.get('contoh-tweet.txt', { responseType: 'text' }).subscribe({
+      next: (text) => this.uploadForm.patchValue({ sessionName: 'Data Contoh', rawDataText: text }),
+      error: () => this.setError('Data contoh gagal dimuat. Coba lagi.')
+    });
+  }
 
   onFileSelected(event: any) {
     const file = event.target.files[0];
@@ -464,7 +483,7 @@ export class RawDataAnalysisComponent implements OnInit, OnDestroy {
     }
 
     if (rawDataArray.length < 20) {
-      this.setError('Need at least 20 data points for meaningful analysis');
+      this.setError('Butuh minimal 20 baris data untuk dianalisis.');
       this.loading.upload = false;
       return;
     }
@@ -484,7 +503,7 @@ export class RawDataAnalysisComponent implements OnInit, OnDestroy {
       .subscribe({
         next: (response) => {
           console.log('✅ Data uploaded successfully:', response);
-          this.setSuccess(`Data uploaded! Processing in background. Session: ${response.sessionId}`);
+          this.setSuccess('Data berhasil diunggah dan sedang diproses. Pilih sesinya untuk melanjutkan.');
           this.loading.upload = false;
           
           // Refresh sessions list
@@ -1681,6 +1700,7 @@ export class RawDataAnalysisComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy() {
+    this.modeSubscription?.unsubscribe();
     clearInterval(this.refreshInterval);
     // Clear polling interval when component is destroyed
     if (this.progressInterval) {

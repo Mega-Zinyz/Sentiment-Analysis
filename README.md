@@ -136,13 +136,12 @@ sentimen_analisis/
 │   ├── index.js                  # Entry point server
 │   ├── routes.js                 # Aggregator semua route
 │   ├── routes/                   # Handler endpoint API
-│   ├── middleware/                # JWT auth & RBAC
+│   ├── middleware/               # Login & peran, CORS, rate limit, penanganan error
 │   ├── utils/                    # Worker pool, job queue, logger, enkripsi
 │   ├── python/                   # Script Python sentiment analysis
 │   ├── crawlers/                 # Playwright crawler
-│   ├── config/                   # Koneksi database
-│   ├── docs/                     # SQL schema
-│   ├── scripts/                  # Setup & maintenance
+│   ├── config/                   # Koneksi database & Socket.IO
+│   ├── scripts/                  # Skema database, kamus InSet, reset database
 │   └── test/
 │       ├── *.test.js             # Unit test (Node.js Test Runner)
 │       └── postman/              # API test suite (Postman/Newman)
@@ -183,6 +182,20 @@ sentimen_analisis/
 
 ---
 
+## Pasang di Server (VPS)
+
+Butuh Ubuntu 24.04 dengan RAM 4 GB dan domain yang DNS-nya (record A untuk `@` dan `www`) mengarah ke IP server. Jalankan sebagai root:
+
+```bash
+git clone --depth 1 -b feat/traindata-bg https://github.com/Mega-Zinyz/Sentiment-Analysis.git /opt/sentimen
+cd /opt/sentimen
+bash deploy/install.sh domainanda.cloud
+```
+
+Skrip ini memasang Docker, membuat kata sandi acak di `deploy/.env`, mengambil image dari Docker Hub, dan mengaktifkan HTTPS. Untuk memperbarui, jalankan `git pull` lalu skrip yang sama; data tetap tersimpan.
+
+---
+
 ## API Endpoints (Ringkasan)
 
 | Method | Endpoint | Deskripsi |
@@ -195,7 +208,12 @@ sentimen_analisis/
 | `POST` | `/api/raw-data/analyze/:sessionId` | Jalankan analisis sentimen |
 | `GET`  | `/api/raw-data/results/:sessionId` | Ambil hasil analisis |
 | `GET`  | `/api/analysis-history` | Riwayat analisis user |
-| `GET`  | `/api/admin/stats` | Statistik sistem (Admin) |
+| `GET`  | `/api/admin/stats` | Ringkasan sistem, akun demo dihitung terpisah (Admin) |
+| `GET` `POST` | `/api/admin/users` | Daftar dan pembuatan pengguna (Admin) |
+| `PUT`  | `/api/admin/users/:id/status`, `/role` | Aktif/nonaktif dan peran (Admin) |
+| `POST` | `/api/admin/users/:id/reset-password` | Kata sandi sementara (Admin) |
+| `GET`  | `/api/admin/crawler-jobs` | Job crawl semua pengguna (Admin) |
+| `GET`  | `/api/admin/audit-logs` | Catatan aktivitas (Admin) |
 | `GET`  | `/health` | Health check |
 
 ---

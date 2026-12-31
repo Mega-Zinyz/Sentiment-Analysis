@@ -23,6 +23,7 @@
           <small>{{ isDemo ? 'Akun demo sementara' : (isAdmin ? 'Admin' : 'Pengguna') }}</small>
         </div>
         <a routerLink="/profile" (click)="toggleMenu()">Pengaturan Profil</a>
+        <button type="button" *ngIf="!isDemo" (click)="openGuide()">Panduan</button>
         <button type="button" (click)="logout()">Keluar</button>
       </div>
     </div>

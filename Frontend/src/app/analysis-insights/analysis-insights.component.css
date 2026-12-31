@@ -4,7 +4,7 @@
   max-width: 1400px;
   margin: 0 auto;
   padding: 20px;
-  background: var(--surface-2);
+  background: none;
   min-height: 100vh;
 }
 
@@ -699,13 +699,6 @@
 .val-progress-pct { font-weight: 700; color: var(--accent); font-size: 0.9rem; min-width: 36px; }
 
 /* Per-class chips */
-.val-class-chips { display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap; }
-.val-chip { display: flex; flex-direction: column; align-items: center; padding: 8px 18px; border-radius: var(--radius); font-size: 0.85rem; min-width: 80px; }
-.val-chip .chip-label { font-weight: 600; }
-.val-chip .chip-val { font-size: 0.95rem; font-weight: 700; margin-top: 2px; }
-.val-chip.pos { background: var(--pos-50); color: var(--pos-700); }
-.val-chip.neg { background: var(--neg-50); color: var(--neg); }
-.val-chip.neu { background: var(--surface-3); color: var(--body); }
 
 /* Label card */
 .val-label-card {
@@ -713,10 +706,6 @@
   box-shadow: none; margin-bottom: 20px;
 }
 .val-tweet-meta { display: flex; flex-wrap: wrap; gap: 12px; color: var(--muted); font-size: 0.83rem; margin-bottom: 12px; }
-.val-pred-badge { padding: 2px 10px; border-radius: var(--radius); font-weight: 600; font-size: 0.8rem; background: var(--surface-3); color: var(--body); }
-.val-pred-badge.pred-positive { background: var(--pos-50); color: var(--pos-700); }
-.val-pred-badge.pred-negative { background: var(--neg-50); color: var(--neg); }
-.val-pred-badge.pred-neutral  { background: var(--surface-3); color: var(--body); }
 .val-tweet-text { font-size: 1.05rem; color: var(--ink); line-height: 1.6; margin-bottom: 16px; padding: 14px; background: var(--surface-2); border-radius: var(--radius); border-left: 3px solid var(--accent); }
 .val-question { font-size: 0.9rem; color: var(--muted); margin-bottom: 12px; }
 .val-label-btns { display: flex; gap: 10px; flex-wrap: wrap; }
@@ -784,3 +773,10 @@
 .summary-card { padding: 16px 20px; }
 .charts-grid > *, .chart-card { min-width: 0; }
 @media (max-width: 768px) { .charts-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* Warna sentimen pada kartu ringkasan. */
+.summary-card.positive { background: var(--pos-50); border-color: var(--pos-100); }
+.summary-card.positive h3 { color: var(--pos-700); }
+.summary-card.negative { background: var(--neg-50); border-color: var(--neg-100); }
+.summary-card.negative h3 { color: var(--neg-700); }
+.tabs-nav { border: 1px solid var(--line); }

@@ -61,7 +61,8 @@
     <div *ngIf="sessions && sessions.length > 0" class="existing-sessions">
       <h3>Sesi yang Tersedia</h3>
       <div class="sessions-grid">
-        <div *ngFor="let session of sessions" class="session-card" (click)="selectSession(session)">
+        <div *ngFor="let session of sessions" class="session-card" (click)="selectSession(session)"
+             [attr.data-name]="session.session_name" [attr.data-status]="session.status">
           <div class="session-header">
             <h4>{{ session.session_name || session.session_id }}</h4>
             <div class="session-status" [class]="session.status">{{ session.status | statusLabel }}</div>
@@ -81,7 +82,7 @@
               Analisis Ulang
             </button>
             <button class="btn-secondary small" (click)="viewSessionData(session); $event.stopPropagation()">Lihat Data</button>
-            <button class="btn-delete" (click)="deleteSession(session); $event.stopPropagation()"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button>
+            <button class="btn-delete" title="Hapus" (click)="deleteSession(session); $event.stopPropagation()"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button>
           </div>
         </div>
       </div>
@@ -134,10 +135,10 @@
                   </td>
                   <td>
                     <div class="action-buttons">
-                      <button *ngIf="editingItemId !== item.id" class="btn-icon edit" (click)="startEditItem(item)"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
-                      <button *ngIf="editingItemId === item.id" class="btn-icon save" (click)="saveEditItem(item)"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i></button>
-                      <button *ngIf="editingItemId === item.id" class="btn-icon cancel" (click)="cancelEditItem()"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
-                      <button *ngIf="editingItemId !== item.id" class="btn-icon delete" (click)="deleteItem(item)"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button>
+                      <button *ngIf="editingItemId !== item.id" class="btn-icon edit" title="Ubah" (click)="startEditItem(item)"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
+                      <button *ngIf="editingItemId === item.id" class="btn-icon save" title="Simpan" (click)="saveEditItem(item)"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i></button>
+                      <button *ngIf="editingItemId === item.id" class="btn-icon cancel" title="Batal" (click)="cancelEditItem()"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+                      <button *ngIf="editingItemId !== item.id" class="btn-icon delete" title="Hapus" (click)="deleteItem(item)"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button>
                     </div>
                   </td>
                 </tr>
@@ -155,6 +156,10 @@
     <!-- STEP 1: Upload Data -->
     <div *ngIf="currentStep === 'upload'" class="upload-step">
       <h3>Upload Dataset</h3>
+      <p class="sample-data">
+        Belum punya data?
+        <button type="button" class="btn-secondary small" (click)="useSampleData()">Pakai data contoh</button>
+      </p>
 
       <form [formGroup]="uploadForm" (ngSubmit)="uploadRawData()">
         <div class="form-group">
@@ -294,7 +299,7 @@
             Label ini menjadi training data untuk TF-IDF + ComplementNB.
           </p>
           <div class="inset-note">
-            <strong>Catatan:</strong> Negasi seperti "tidak bagus" belum ditangani, karena "tidak" termasuk stopword.
+            <strong>Catatan:</strong> Negasi ikut dihitung, jadi "tidak bagus" bernilai negatif. Kata umum seperti "yang" dan "ada" tidak dinilai.
           </div>
         </div>
 

@@ -1,9 +1,12 @@
 /* Token bersama. Semua komponen memakai variabel ini, jadi ubah warna di sini saja. */
 :root {
+  --page: #e3e9f0;
+  --page-gradient: linear-gradient(160deg, #eef3f8 0%, #dbe5ee 55%, #d3e4e8 100%);
+  --brand-gradient: linear-gradient(110deg, #12304f 0%, #1f5182 60%, #1d6380 100%);
   --surface: #ffffff;
   --surface-2: #f6f7f9;
   --surface-3: #eceff3;
-  --line: #d8dde4;
+  --line: #c8d1dc;
   --faint: #8a94a3;
   --muted: #586374;
   --body: #364152;
@@ -42,7 +45,7 @@ body {
   font-size: 15px;
   line-height: 1.5;
   color: var(--body);
-  background: var(--surface-2);
+  background: var(--page-gradient) fixed var(--page);
 }
 
 h1, h2, h3, h4, h5 {
@@ -109,4 +112,11 @@ tr:last-child td { border-bottom: none; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition: none !important; }
+}
+
+/* Bagian halaman yang sedang dijelaskan panduan demo. */
+.guide-highlight {
+  outline: 3px solid var(--accent);
+  outline-offset: 4px;
+  scroll-margin-top: 90px;
 }

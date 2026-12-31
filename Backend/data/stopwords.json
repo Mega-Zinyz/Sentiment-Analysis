@@ -1,0 +1,20 @@
+{
+  "keterangan": "Kata umum yang dilewati oleh pelabelan InSet (utils/insetScore.js) dan model (python/text_model.py).",
+  "umum": [
+    "ada", "adalah", "agar", "akan", "aku", "amp", "anda", "antara", "apa", "atas", "atau",
+    "bagaimana", "bagi", "bahwa", "berapa", "bisa", "boleh", "buat", "co", "com", "dalam", "dan",
+    "dapat", "dari", "dengan", "dg", "dgn", "di", "dia", "dimana", "guna", "harus", "hingga",
+    "http", "https", "ia", "id", "ingin", "ini", "itu", "jadi", "juga", "kami", "kapan", "karena",
+    "kau", "ke", "kepada", "kita", "ku", "lagi", "lah", "lebih", "masih", "mau", "mengapa",
+    "mereka", "mu", "nya", "oleh", "pada", "perlu", "pun", "punya", "rt", "saja", "saya", "sebab",
+    "sebagai", "sebelum", "sehingga", "selama", "seluruh", "semua", "seperti", "sesudah", "setelah",
+    "siapa", "sudah", "supaya", "tanpa", "telah", "tentang", "terhadap", "tidak", "untuk", "via",
+    "www", "yang"
+  ],
+  "tambahan": [
+    "aja", "bit", "blm", "deh", "dlvr", "dong", "dpt", "dr", "ga", "gak", "gl", "goo", "hah", "hmm",
+    "ika", "io", "iya", "jd", "jgn", "kah", "kl", "klo", "krn", "lho", "loh", "ly", "nah", "net",
+    "ngga", "nggak", "nih", "oke", "org", "pic", "sih", "sm", "spy", "tco", "tdk", "tp", "tpi",
+    "ttg", "udah", "udh", "undip", "utk", "utm", "wah", "ya", "yah", "yg"
+  ]
+}

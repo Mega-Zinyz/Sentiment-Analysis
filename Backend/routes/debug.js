@@ -1,30 +1,41 @@
 const express = require('express');
-const fs = require('fs');
+const fs = require('fs/promises');
 const path = require('path');
+
+const LOG_FILE = path.join(__dirname, '..', 'logs', 'failed_tweets.log');
 
 const router = express.Router();
 
-// GET /debug/failed-tweets?n=50
-// Returns the last `n` lines from the failed_tweets.log file.
+/** GET /api/debug/failed-tweets?n=50 — `n` baris terakhir dari log (khusus admin). */
 router.get('/failed-tweets', async (req, res) => {
+  const n = Math.max(1, Math.min(500, parseInt(req.query.n, 10) || 50));
   try {
-    const n = Math.max(1, Math.min(500, parseInt(req.query.n || '50', 10)));
-    const logsDir = path.join(__dirname, '..', 'logs');
-    const logFile = path.join(logsDir, 'failed_tweets.log');
-
-    if (!fs.existsSync(logFile)) {
-      return res.json({ lines: [], message: 'No failed tweets log found' });
-    }
-
-    const content = fs.readFileSync(logFile, 'utf8');
-    const lines = content.split(/\r?\n/).filter(Boolean);
-    const tail = lines.slice(-n);
-
-    res.json({ lines: tail, totalLines: lines.length });
+    const lines = (await fs.readFile(LOG_FILE, 'utf8')).split(/\r?\n/).filter(Boolean);
+    res.json({ lines: lines.slice(-n), totalLines: lines.length });
   } catch (error) {
-    console.error('Error reading failed_tweets.log:', error && error.stack ? error.stack : error);
-    res.status(500).json({ error: 'Failed to read failed tweets log', details: error?.message || String(error) });
+    if (error.code === 'ENOENT') return res.json({ lines: [], message: 'No failed tweets log found' });
+    console.error('Error reading failed_tweets.log:', error);
+    res.status(500).json({ error: 'Failed to read failed tweets log', details: error.message });
   }
 });
 
-module.exports = router;
+/** POST /api/debug/manual-log — catat entri uji ke log yang sama (semua pengguna yang login). */
+async function manualLogHandler(req, res) {
+  const { userId, username } = req.user;
+  const record = {
+    when: new Date().toISOString(),
+    triggeredBy: { id: userId, username },
+    reason: 'manual_test',
+    payload: req.body || {}
+  };
+  try {
+    await fs.mkdir(path.dirname(LOG_FILE), { recursive: true });
+    await fs.appendFile(LOG_FILE, `${JSON.stringify(record)}\n`);
+    res.json({ success: true, recorded: true });
+  } catch (error) {
+    console.error('Failed to write manual debug log:', error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+}
+
+module.exports = { router, manualLogHandler };

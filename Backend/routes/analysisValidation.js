@@ -1,7 +1,46 @@
 const { getDb } = require('../config/mysql-database');
 
+// Cukup untuk memperkirakan akurasi (galat sekitar 7 poin persen) dan masih wajar dilabeli satu orang.
+const VALIDATION_SAMPLE_SIZE = 200;
+
 /**
- * Create validation sample for ALL classified tweets (no per-class limit)
+ * Ambil sampel acak dari hasil prediksi untuk dilabeli manusia.
+ * Urutannya acak, tidak per kelas, supaya hasil sementara tidak berat sebelah.
+ * @returns {Promise<number>} jumlah sampel yang dibuat
+ */
+async function insertRandomSample(db, analysisId, userId, sessionId) {
+  const [result] = await db.query(
+    `INSERT INTO analysis_validation
+       (analysis_id, user_id, raw_data_id, clean_text, raw_data,
+        username_extracted, timestamp_extracted, predicted_sentiment, prediction_confidence)
+     SELECT ?, ?, id, clean_text, raw_data,
+            username_extracted, timestamp_extracted, predicted_sentiment, prediction_confidence
+     FROM raw_twitter_data
+     WHERE session_id = ? AND user_id = ? AND predicted_sentiment IS NOT NULL AND clean_text IS NOT NULL
+     ORDER BY RAND()
+     LIMIT ?`,
+    [analysisId, userId, sessionId, userId, VALIDATION_SAMPLE_SIZE]
+  );
+  return result.affectedRows;
+}
+
+/**
+ * Tweet berikutnya yang belum dilabeli. Prediksi model sengaja tidak dikirim
+ * supaya tidak memengaruhi penilaian.
+ */
+async function findNextItem(db, analysisId, userId) {
+  const [[item]] = await db.execute(
+    `SELECT id, clean_text, username_extracted, timestamp_extracted
+     FROM analysis_validation
+     WHERE analysis_id = ? AND user_id = ? AND manual_label IS NULL
+     ORDER BY id LIMIT 1`,
+    [analysisId, userId]
+  );
+  return item || null;
+}
+
+/**
+ * Create a random validation sample
  * POST /api/analysis-history/:analysisId/validation/sample
  */
 async function createValidationSampleHandler(req, res) {
@@ -27,50 +66,10 @@ async function createValidationSampleHandler(req, res) {
       return res.json({ success: true, message: 'Sample already exists', created: false, totalSamples: existing.cnt });
     }
 
-    // Fetch ALL classified tweets (no per-class limit) grouped by class for ordering
-    const [rows] = await db.query(
-      `SELECT id, clean_text, raw_data, username_extracted, timestamp_extracted,
-              predicted_sentiment, prediction_confidence
-       FROM raw_twitter_data
-       WHERE session_id = ? AND predicted_sentiment IS NOT NULL AND clean_text IS NOT NULL
-       ORDER BY predicted_sentiment, RAND()`,
-      [analysis.session_id]
-    );
-
-    if (rows.length === 0) {
+    const totalSamples = await insertRandomSample(db, Number(analysisId), userId, analysis.session_id);
+    if (totalSamples === 0) {
       return res.status(400).json({ error: 'No classified data found for this analysis' });
     }
-
-    // Batch insert using a connection to avoid per-row round-trip overhead
-    const conn = await db.getConnection();
-    try {
-      await conn.beginTransaction();
-      for (const row of rows) {
-        const ts = row.timestamp_extracted instanceof Date
-          ? row.timestamp_extracted.toISOString().slice(0, 19).replace('T', ' ')
-          : row.timestamp_extracted;
-        await conn.execute(
-          `INSERT INTO analysis_validation
-             (analysis_id, user_id, raw_data_id, clean_text, raw_data,
-              username_extracted, timestamp_extracted, predicted_sentiment, prediction_confidence)
-           VALUES (?,?,?,?,?,?,?,?,?)`,
-          [
-            parseInt(analysisId, 10), parseInt(userId, 10), row.id,
-            row.clean_text, row.raw_data,
-            row.username_extracted, ts,
-            row.predicted_sentiment, row.prediction_confidence
-          ]
-        );
-      }
-      await conn.commit();
-    } catch (err) {
-      await conn.rollback();
-      throw err;
-    } finally {
-      conn.release();
-    }
-
-    const totalSamples = rows.length;
 
     res.json({ success: true, message: `Created ${totalSamples} validation samples`, created: true, totalSamples });
   } catch (error) {
@@ -104,33 +103,6 @@ async function getValidationHandler(req, res) {
     const total   = parseInt(countRow.total)  || 0;
     const labeled = parseInt(countRow.labeled) || 0;
 
-    // Get distribution of labels so far
-    const [labelDist] = await db.execute(`
-      SELECT predicted_sentiment, manual_label, COUNT(*) as cnt
-      FROM analysis_validation
-      WHERE analysis_id = ? AND user_id = ? AND manual_label IS NOT NULL
-      GROUP BY predicted_sentiment, manual_label
-    `, [analysisId, userId]);
-
-    // Get next unlabeled item
-    const [nextItems] = await db.execute(`
-      SELECT id, clean_text, raw_data, username_extracted, timestamp_extracted,
-             predicted_sentiment, prediction_confidence
-      FROM analysis_validation
-      WHERE analysis_id = ? AND user_id = ? AND manual_label IS NULL
-      ORDER BY id LIMIT 1
-    `, [analysisId, userId]);
-
-    // Get per-class progress
-    const [classCounts] = await db.execute(`
-      SELECT predicted_sentiment,
-             COUNT(*) as total,
-             SUM(manual_label IS NOT NULL) as labeled
-      FROM analysis_validation
-      WHERE analysis_id = ? AND user_id = ?
-      GROUP BY predicted_sentiment
-    `, [analysisId, userId]);
-
     res.json({
       success: true,
       exists: true,
@@ -138,9 +110,7 @@ async function getValidationHandler(req, res) {
       labeled,
       remaining: total - labeled,
       isComplete: labeled >= total,
-      progress: classCounts,
-      labelDistribution: labelDist,
-      nextItem: nextItems[0] || null
+      nextItem: await findNextItem(db, analysisId, userId)
     });
   } catch (error) {
     console.error('getValidationHandler error:', error);
@@ -184,22 +154,13 @@ async function submitValidationLabelHandler(req, res) {
     const total   = parseInt(countRow.total)  || 0;
     const labeled = parseInt(countRow.labeled) || 0;
 
-    // Next unlabeled item
-    const [nextItems] = await db.execute(`
-      SELECT id, clean_text, raw_data, username_extracted, timestamp_extracted,
-             predicted_sentiment, prediction_confidence
-      FROM analysis_validation
-      WHERE analysis_id = ? AND user_id = ? AND manual_label IS NULL
-      ORDER BY id LIMIT 1
-    `, [analysisId, userId]);
-
     res.json({
       success: true,
       total,
       labeled,
       remaining: total - labeled,
       isComplete: labeled >= total,
-      nextItem: nextItems[0] || null
+      nextItem: await findNextItem(db, analysisId, userId)
     });
   } catch (error) {
     console.error('submitValidationLabelHandler error:', error);
@@ -333,43 +294,8 @@ async function autoCreateValidationSample(analysisId, userId, sessionId) {
   );
   if (existing.cnt > 0) return;
 
-  const [rows] = await db.query(
-    `SELECT id, clean_text, raw_data, username_extracted, timestamp_extracted,
-            predicted_sentiment, prediction_confidence
-     FROM raw_twitter_data
-     WHERE session_id = ? AND predicted_sentiment IS NOT NULL AND clean_text IS NOT NULL
-     ORDER BY predicted_sentiment, RAND()`,
-    [sessionId]
-  );
-  if (rows.length === 0) return;
-
-  const conn = await db.getConnection();
-  try {
-    await conn.beginTransaction();
-    for (const row of rows) {
-      const ts = row.timestamp_extracted instanceof Date
-        ? row.timestamp_extracted.toISOString().slice(0, 19).replace('T', ' ')
-        : row.timestamp_extracted;
-      await conn.execute(
-        `INSERT INTO analysis_validation
-           (analysis_id, user_id, raw_data_id, clean_text, raw_data,
-            username_extracted, timestamp_extracted, predicted_sentiment, prediction_confidence)
-         VALUES (?,?,?,?,?,?,?,?,?)`,
-        [
-          parseInt(analysisId, 10), parseInt(userId, 10), row.id,
-          row.clean_text, row.raw_data, row.username_extracted, ts,
-          row.predicted_sentiment, row.prediction_confidence
-        ]
-      );
-    }
-    await conn.commit();
-    console.log(`✅ Auto-created ${rows.length} validation samples for analysis #${analysisId}`);
-  } catch (err) {
-    await conn.rollback();
-    throw err;
-  } finally {
-    conn.release();
-  }
+  const total = await insertRandomSample(db, Number(analysisId), userId, sessionId);
+  console.log(`✅ Auto-created ${total} validation samples for analysis #${analysisId}`);
 }
 
 module.exports = {

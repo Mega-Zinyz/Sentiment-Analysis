@@ -2,6 +2,7 @@ import { Component, OnInit, OnDestroy, ViewChild, ElementRef } from '@angular/co
 import { StatusLabelPipe } from '../shared/status-label.pipe';
 import { ActivatedRoute, Router } from '@angular/router';
 import { CommonModule } from '@angular/common';
+import { Subscription } from 'rxjs';
 import { Chart, ChartConfiguration, ChartData, ChartOptions, registerables } from 'chart.js';
 import { BaseChartDirective } from 'ng2-charts';
 import { FormsModule } from '@angular/forms';
@@ -27,7 +28,8 @@ interface AnalysisInsights {
   };
   modelMetrics: {
     source: 'test_set' | 'training_set';
-    test_accuracy?: number;
+    accuracy?: number;
+    f1_weighted?: number;
     training_accuracy?: number;
     cross_validation_mean?: number;
     cross_validation_std?: number;
@@ -475,8 +477,8 @@ interface WordCloudItem {
                 <p>Semua data validasi sebelumnya telah dihapus. Klik tombol di bawah untuk memulai ulang.</p>
                 <div class="val-info-grid">
                   <div class="val-info-item">
-                    <span class="val-info-num">{{ insights?.analysis?.total_items || 'Semua' }}</span>
-                    <span class="val-info-label">Tweet<br>diklasifikasi</span>
+                    <span class="val-info-num">200</span>
+                    <span class="val-info-label">Tweet<br>dipilih acak</span>
                   </div>
                   <div class="val-info-item">
                     <span class="val-info-num">Label</span>
@@ -487,7 +489,7 @@ interface WordCloudItem {
                     <span class="val-info-label">Precision<br>Recall</span>
                   </div>
                 </div>
-                <p class="val-note">Semua tweet hasil klasifikasi akan dimuat ulang. Label sebelumnya tidak bisa dikembalikan.</p>
+                <p class="val-note">Sampel acak yang baru akan dibuat. Label sebelumnya tidak bisa dikembalikan.</p>
                 <button class="btn-val-start" (click)="startValidation()" [disabled]="validationLoading">
                   <i class="fas fa-play"></i> Mulai Ulang Validasi
                 </button>
@@ -523,21 +525,9 @@ interface WordCloudItem {
                   </span>
                 </div>
 
-                <!-- Per-class progress chips -->
-                <div class="val-class-chips">
-                  <div class="val-chip pos">
-                    <span class="chip-label">Positif</span>
-                    <span class="chip-val">{{ getValidationClassProgress('Positive').labeled }}/{{ getValidationClassProgress('Positive').total }}</span>
-                  </div>
-                  <div class="val-chip neg">
-                    <span class="chip-label">Negatif</span>
-                    <span class="chip-val">{{ getValidationClassProgress('Negative').labeled }}/{{ getValidationClassProgress('Negative').total }}</span>
-                  </div>
-                  <div class="val-chip neu">
-                    <span class="chip-label">Netral</span>
-                    <span class="chip-val">{{ getValidationClassProgress('Neutral').labeled }}/{{ getValidationClassProgress('Neutral').total }}</span>
-                  </div>
-                </div>
+                <p class="val-note" *ngIf="!validationProgress.isComplete">
+                  Sampel dipilih acak dari hasil analisis. Prediksi model disembunyikan supaya tidak memengaruhi penilaian Anda.
+                </p>
 
                 <!-- Labeling interface (while in progress) -->
                 <div class="val-label-card" *ngIf="!validationProgress.isComplete && validationProgress.nextItem">
@@ -547,10 +537,6 @@ interface WordCloudItem {
                     </span>
                     <span *ngIf="validationProgress.nextItem.timestamp_extracted">
                       <i class="fas fa-calendar"></i> {{ formatDate(validationProgress.nextItem.timestamp_extracted) }}
-                    </span>
-                    <span class="val-pred-badge" [class]="'pred-' + validationProgress.nextItem.predicted_sentiment?.toLowerCase()">
-                      Model: {{ validationProgress.nextItem.predicted_sentiment }}
-                      ({{ validationProgress.nextItem.prediction_confidence ? (validationProgress.nextItem.prediction_confidence * 100).toFixed(0) + '%' : 'N/A' }})
                     </span>
                   </div>
                   <div class="val-tweet-text">{{ validationProgress.nextItem.clean_text }}</div>
@@ -670,12 +656,12 @@ interface WordCloudItem {
                       <tbody>
                         <tr>
                           <td>Akurasi</td>
-                          <td>{{ fmt4(im.test_accuracy ?? im.training_accuracy) }}</td>
+                          <td>{{ fmt4(im.accuracy ?? im.training_accuracy) }}</td>
                           <td>{{ fmt4(validationMetrics.accuracy) }}</td>
                         </tr>
-                        <tr *ngIf="im.classification_report?.['weighted avg'] as wa">
+                        <tr>
                           <td>F1 Weighted</td>
-                          <td>{{ fmt2(wa['f1-score']) }}</td>
+                          <td>{{ fmt2(im.f1_weighted ?? im.classification_report?.['weighted avg']?.['f1-score']) }}</td>
                           <td>{{ fmt2(validationMetrics.weighted_avg?.['f1-score']) }}</td>
                         </tr>
                       </tbody>
@@ -811,6 +797,8 @@ export class AnalysisInsightsComponent implements OnInit, OnDestroy {
   };
 
   
+  private tabSubscription?: Subscription;
+
   constructor(
     private route: ActivatedRoute,
     private router: Router
@@ -820,6 +808,11 @@ export class AnalysisInsightsComponent implements OnInit, OnDestroy {
     this.analysisId = this.route.snapshot.paramMap.get('id');
     if (this.analysisId) {
       this.loadInsights();
+      // ?tab=words membuka tab tertentu, dipakai panduan demo.
+      this.tabSubscription = this.route.queryParamMap.subscribe((params) => {
+        const tab = params.get('tab');
+        if (tab && this.tabs.some(({ id }) => id === tab)) this.setActiveTab(tab);
+      });
     } else {
       this.error = 'No analysis ID provided';
       this.loading = false;
@@ -827,7 +820,7 @@ export class AnalysisInsightsComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy() {
-    // Cleanup if needed
+    this.tabSubscription?.unsubscribe();
   }
 
   async loadInsights() {
@@ -925,7 +918,7 @@ export class AnalysisInsightsComponent implements OnInit, OnDestroy {
       if (d.success) {
         this.validationProgress = { ...this.validationProgress, ...d };
         // Refresh metrics every 10 labels so user sees running F1
-        if (d.labeled >= 10 && d.labeled % 10 === 0) await this.loadValidationMetrics();
+        if (d.isComplete || (d.labeled >= 10 && d.labeled % 10 === 0)) await this.loadValidationMetrics();
       }
     } catch (e: any) { this.validationError = e.message; }
     finally { this.validationLabelLoading = false; }
@@ -949,13 +942,6 @@ export class AnalysisInsightsComponent implements OnInit, OnDestroy {
       this.validationExists = false;
       this.skipAutoCreate = true;  // Prevent auto-recreation — user must click "Mulai" to restart
     } catch {}
-  }
-
-  getValidationClassProgress(cls: string): { total: number; labeled: number } {
-    const p = this.validationProgress?.progress?.find(
-      (x: any) => x.predicted_sentiment?.toLowerCase() === cls.toLowerCase()
-    );
-    return { total: p?.total || 0, labeled: p?.labeled || 0 };
   }
 
   getConfusionCell(matrix: any[], actual: string, predicted: string): number {

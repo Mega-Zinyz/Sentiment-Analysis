@@ -10,7 +10,7 @@
   margin: 0 auto;
   padding: 20px;
   min-height: calc(100vh - 140px);
-  background: var(--surface-2);
+  background: none;
 }
 
 /* Profile Header */
@@ -473,6 +473,15 @@
 .status-text {
   font-weight: 600;
   font-size: 0.9rem;
+}
+
+.current-badge {
+  padding: 2px 8px;
+  border-radius: 5px;
+  background: var(--pos-50);
+  color: var(--pos-700);
+  font-size: 0.78rem;
+  font-weight: 600;
 }
 
 .session-details {
